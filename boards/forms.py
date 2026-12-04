@@ -3,6 +3,7 @@ from datetime import timedelta
 from django import forms
 
 from .models import EventSession
+from .services.bgg import sanitize_bgg_image_url
 
 
 class CreateTableForm(forms.Form):
@@ -98,8 +99,9 @@ class CreateTableForm(forms.Form):
         min_value=1,
         widget=forms.HiddenInput(),
     )
-    bgg_thumbnail = forms.URLField(
+    bgg_thumbnail = forms.CharField(
         required=False,
+        max_length=500,
         widget=forms.HiddenInput(),
     )
 
@@ -116,6 +118,9 @@ class CreateTableForm(forms.Form):
         if weight is None:
             return weight
         return round(weight, 2)
+
+    def clean_bgg_thumbnail(self):
+        return sanitize_bgg_image_url(self.cleaned_data.get('bgg_thumbnail'))
 
     def clean(self):
         cleaned_data = super().clean()

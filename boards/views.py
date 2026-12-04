@@ -1,6 +1,7 @@
 from itertools import groupby
 
 from django.contrib import messages
+from django.core.cache import cache
 from django.db import transaction
 from django.db.models import Count, Q
 from django.http import JsonResponse
@@ -12,7 +13,28 @@ from django.views.decorators.http import require_POST
 
 from .forms import CreateTableForm, JoinForm
 from .models import Event, EventSession, Game, GameTable, Player, ensure_spontaneous_tables, next_table_number
-from .services.bgg import BggError, fetch_game
+from .services.bgg import BggError, fetch_game, get_cached_game, parse_bgg_id
+
+BGG_RATE_LIMIT_MAX = 30
+BGG_RATE_LIMIT_WINDOW_SECONDS = 10 * 60
+BGG_RATE_LIMIT_KEY_PREFIX = 'bgg_rate_limit_'
+
+
+def _bgg_rate_limit_identifier(request):
+    if request.user.is_authenticated:
+        return f'user:{request.user.pk}'
+    return f'ip:{request.META.get("REMOTE_ADDR", "unknown")}'
+
+
+def _bgg_rate_limit_exceeded(request):
+    key = f'{BGG_RATE_LIMIT_KEY_PREFIX}{_bgg_rate_limit_identifier(request)}'
+    try:
+        if cache.add(key, 1, BGG_RATE_LIMIT_WINDOW_SECONDS):
+            return False
+        count = cache.incr(key)
+    except Exception:
+        return False
+    return count > BGG_RATE_LIMIT_MAX
 
 
 def _safe_next(request, fallback):
@@ -130,8 +152,15 @@ def create_table(request, event_id, session_id):
 
 @require_POST
 def fetch_bgg_game(request):
+    raw_query = request.POST.get('bgg_query', '')
     try:
-        data = fetch_game(request.POST.get('bgg_query', ''))
+        bgg_id = parse_bgg_id(raw_query)
+        if get_cached_game(bgg_id) is None and _bgg_rate_limit_exceeded(request):
+            return JsonResponse(
+                {'error': 'Zbyt wiele zapytań do BoardGameGeek. Spróbuj ponownie później.'},
+                status=429,
+            )
+        data = fetch_game(raw_query)
     except BggError as exc:
         return JsonResponse({'error': exc.message}, status=exc.status)
     return JsonResponse(data)

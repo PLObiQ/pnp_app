@@ -119,10 +119,26 @@
 
       const hasValue = (value) => value !== null && value !== undefined && String(value).trim() !== '';
 
-      const isHttpUrl = (value) => {
+      const isHttpsUrl = (value) => {
         try {
-          const url = new URL(value, window.location.origin);
-          return url.protocol === 'http:' || url.protocol === 'https:';
+          return new URL(value).protocol === 'https:';
+        } catch (error) {
+          return false;
+        }
+      };
+
+      const isBggImageUrl = (value) => {
+        try {
+          const url = new URL(value);
+          if (url.protocol !== 'https:' || url.username || url.password) {
+            return false;
+          }
+          return [
+            'geekdo-images.com',
+            'boardgamegeek.com',
+          ].some((domain) => (
+            url.hostname === domain || url.hostname.endsWith(`.${domain}`)
+          ));
         } catch (error) {
           return false;
         }
@@ -169,7 +185,7 @@
 
       const showPreview = (data) => {
         const thumbnail = data.thumbnail;
-        if (!hasValue(thumbnail) || !isHttpUrl(thumbnail)) {
+        if (!hasValue(thumbnail) || !isBggImageUrl(thumbnail)) {
           preview.classList.add('hidden');
           preview.classList.remove('flex');
           previewImage.removeAttribute('src');
@@ -185,7 +201,7 @@
           previewMissing.classList.remove('hidden');
         };
         previewImage.src = thumbnail;
-        previewLink.href = isHttpUrl(data.bgg_url)
+        previewLink.href = isHttpsUrl(data.bgg_url)
           ? data.bgg_url
           : 'https://boardgamegeek.com';
         preview.classList.remove('hidden');
@@ -205,7 +221,7 @@
         setField('length_minutes', data.playing_time);
         setField('link', data.bgg_url);
         setField('bgg_id', data.bgg_id);
-        setField('bgg_thumbnail', data.thumbnail);
+        setField('bgg_thumbnail', isBggImageUrl(data.thumbnail) ? data.thumbnail : '');
 
         const hasBest = setField(
           'best_players',

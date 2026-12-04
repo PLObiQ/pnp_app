@@ -5,7 +5,9 @@ import time
 import xml.etree.ElementTree as ET
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+from django.core.cache import cache
 
 BGG_API_URL = 'https://boardgamegeek.com/xmlapi2/thing?id={bgg_id}&stats=1'
 BGG_GAME_URL = 'https://boardgamegeek.com/boardgame/{bgg_id}/'
@@ -15,10 +17,16 @@ BGG_HOSTS = {
     'bgg.cc',
     'www.bgg.cc',
 }
+BGG_API_HOSTS = {'boardgamegeek.com', 'www.boardgamegeek.com'}
+BGG_IMAGE_DOMAINS = ('geekdo-images.com', 'boardgamegeek.com')
 REQUEST_TIMEOUT = 10
 MAX_ATTEMPTS = 4
 RETRY_DELAY_SECONDS = 1.0
+MAX_XML_BYTES = 2 * 1024 * 1024
+READ_CHUNK_SIZE = 64 * 1024
 BGG_GAME_PATH = re.compile(r'^/boardgame/(\d+)(?:/[^/]+)?/?$')
+BGG_CACHE_KEY_PREFIX = 'bgg_game_'
+BGG_CACHE_TTL_SECONDS = 24 * 60 * 60
 
 
 class BggError(Exception):
@@ -39,6 +47,72 @@ class BggConfigurationError(BggError):
             'Integracja BGG nie jest skonfigurowana. Ustaw zmienną BGG_API_TOKEN.',
             status=503,
         )
+
+
+class _BggRedirectHandler(HTTPRedirectHandler):
+    max_repeats = 5
+    max_redirections = 5
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        parsed = urlparse(newurl)
+        if parsed.scheme != 'https' or parsed.hostname not in BGG_API_HOSTS:
+            raise BggError(
+                'BoardGameGeek przekierowało zapytanie na niedozwolony adres.',
+                status=502,
+            )
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_bgg_opener = build_opener(_BggRedirectHandler())
+
+
+def _open_url(request):
+    return _bgg_opener.open(request, timeout=REQUEST_TIMEOUT)
+
+
+def _host_matches(hostname, domains):
+    hostname = (hostname or '').lower()
+    return any(
+        hostname == domain or hostname.endswith(f'.{domain}')
+        for domain in domains
+    )
+
+
+def sanitize_bgg_image_url(value):
+    if not value:
+        return ''
+    value = value.strip()
+    parsed = urlparse(value)
+    if parsed.scheme != 'https' or not parsed.hostname:
+        return ''
+    if parsed.username or parsed.password:
+        return ''
+    if not _host_matches(parsed.hostname, BGG_IMAGE_DOMAINS):
+        return ''
+    return value
+
+
+def _read_limited(response):
+    headers = getattr(response, 'headers', None)
+    content_length = headers.get('Content-Length') if headers is not None else None
+    if content_length:
+        try:
+            if int(content_length) > MAX_XML_BYTES:
+                raise BggError('Odpowiedź BoardGameGeek jest zbyt duża.', status=502)
+        except ValueError:
+            pass
+
+    chunks = []
+    total = 0
+    while True:
+        chunk = response.read(READ_CHUNK_SIZE)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > MAX_XML_BYTES:
+            raise BggError('Odpowiedź BoardGameGeek jest zbyt duża.', status=502)
+        chunks.append(chunk)
+    return b''.join(chunks)
 
 
 def parse_bgg_id(raw_value):
@@ -84,12 +158,16 @@ def _request_xml(bgg_id, token):
     for attempt in range(MAX_ATTEMPTS):
         request = Request(request_url, headers=headers)
         try:
-            with urlopen(request, timeout=REQUEST_TIMEOUT) as response:
+            with _open_url(request) as response:
                 status = getattr(response, 'status', 200)
-                body = response.read()
+                body = _read_limited(response) if status == 200 else b''
         except HTTPError as exc:
             status = exc.code
-            body = exc.read()
+            body = b''
+            try:
+                exc.close()
+            except Exception:
+                pass
         except (URLError, TimeoutError, socket.timeout):
             if attempt < last_attempt:
                 time.sleep(RETRY_DELAY_SECONDS * (attempt + 1))
@@ -188,6 +266,10 @@ def _best_players(item):
 
 
 def _parse_game(xml_body, requested_id):
+    upper_body = xml_body.upper()
+    if b'<!DOCTYPE' in upper_body or b'<!ENTITY' in upper_body:
+        raise BggError('BoardGameGeek zwróciło niedozwoloną strukturę XML.', status=502)
+
     try:
         root = ET.fromstring(xml_body)
     except ET.ParseError as exc:
@@ -209,8 +291,8 @@ def _parse_game(xml_body, requested_id):
     return {
         'bgg_id': bgg_id,
         'name': _primary_name(item),
-        'image': _node_value(item.find('image')) or '',
-        'thumbnail': _node_value(item.find('thumbnail')) or '',
+        'image': sanitize_bgg_image_url(_node_value(item.find('image')) or ''),
+        'thumbnail': sanitize_bgg_image_url(_node_value(item.find('thumbnail')) or ''),
         'min_players': _int_node(item, 'minplayers'),
         'max_players': _int_node(item, 'maxplayers'),
         'best_players': _best_players(item),
@@ -222,8 +304,33 @@ def _parse_game(xml_body, requested_id):
     }
 
 
+def _cache_key(bgg_id):
+    return f'{BGG_CACHE_KEY_PREFIX}{bgg_id}'
+
+
+def get_cached_game(bgg_id):
+    try:
+        value = cache.get(_cache_key(bgg_id))
+    except Exception:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _cache_game(bgg_id, data):
+    try:
+        cache.set(_cache_key(bgg_id), data, BGG_CACHE_TTL_SECONDS)
+    except Exception:
+        pass
+
+
 def fetch_game(raw_value, token=None):
     bgg_id = parse_bgg_id(raw_value)
+    cached = get_cached_game(bgg_id)
+    if cached is not None:
+        return cached
+
     token = _get_token(token)
     xml_body = _request_xml(bgg_id, token)
-    return _parse_game(xml_body, bgg_id)
+    data = _parse_game(xml_body, bgg_id)
+    _cache_game(bgg_id, data)
+    return data

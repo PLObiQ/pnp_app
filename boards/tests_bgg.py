@@ -3,6 +3,7 @@ from io import BytesIO
 from urllib.error import HTTPError, URLError
 from unittest.mock import patch
 
+from django.core.cache import cache
 from django.test import Client, SimpleTestCase, TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -67,12 +68,19 @@ NO_BEST_XML = b'''<?xml version="1.0" encoding="utf-8"?>
 
 
 class FakeResponse:
-    def __init__(self, body=b'', status=200):
+    def __init__(self, body=b'', status=200, headers=None):
         self.body = body
         self.status = status
+        self.headers = headers or {}
 
-    def read(self):
-        return self.body
+    def read(self, size=-1):
+        if size is None or size < 0:
+            data = self.body
+            self.body = b''
+            return data
+        data = self.body[:size]
+        self.body = self.body[size:]
+        return data
 
     def __enter__(self):
         return self
@@ -143,16 +151,55 @@ class ParseBggIdTests(SimpleTestCase):
             bgg.parse_bgg_id('-5')
 
 
+class BggImageUrlTests(SimpleTestCase):
+    def test_accepts_official_https_hosts(self):
+        self.assertEqual(
+            bgg.sanitize_bgg_image_url('https://cf.geekdo-images.com/thumb.jpg'),
+            'https://cf.geekdo-images.com/thumb.jpg',
+        )
+        self.assertEqual(
+            bgg.sanitize_bgg_image_url('https://boardgamegeek.com/image.jpg'),
+            'https://boardgamegeek.com/image.jpg',
+        )
+
+    def test_rejects_non_https_or_foreign_hosts(self):
+        self.assertEqual(bgg.sanitize_bgg_image_url('http://cf.geekdo-images.com/a.jpg'), '')
+        self.assertEqual(bgg.sanitize_bgg_image_url('https://evil.example/a.jpg'), '')
+        self.assertEqual(bgg.sanitize_bgg_image_url('https://cf.geekdo-images.com.evil.example/a.jpg'), '')
+
+    def test_rejects_credentials_and_empty_values(self):
+        self.assertEqual(bgg.sanitize_bgg_image_url('https://user:pass@cf.geekdo-images.com/a.jpg'), '')
+        self.assertEqual(bgg.sanitize_bgg_image_url(''), '')
+        self.assertEqual(bgg.sanitize_bgg_image_url(None), '')
+
+
+class BggRedirectHandlerTests(SimpleTestCase):
+    def test_rejects_redirect_to_foreign_host(self):
+        handler = bgg._BggRedirectHandler()
+        with self.assertRaises(bgg.BggError):
+            handler.redirect_request(None, None, 302, 'Found', {}, 'https://evil.example/')
+
+    def test_rejects_insecure_redirect(self):
+        handler = bgg._BggRedirectHandler()
+        with self.assertRaises(bgg.BggError):
+            handler.redirect_request(
+                None, None, 302, 'Found', {}, 'http://boardgamegeek.com/',
+            )
+
+
 class FetchGameTests(SimpleTestCase):
+    def setUp(self):
+        cache.clear()
+
     def test_missing_token_raises_configuration_error(self):
         with patch.dict('os.environ', {'BGG_API_TOKEN': ''}):
             with self.assertRaises(bgg.BggConfigurationError):
                 bgg.fetch_game('459928')
 
     @patch('boards.services.bgg.time.sleep')
-    @patch('boards.services.bgg.urlopen')
-    def test_fetches_and_maps_game_data(self, mock_urlopen, mock_sleep):
-        mock_urlopen.return_value = FakeResponse(BGG_XML)
+    @patch('boards.services.bgg._open_url')
+    def test_fetches_and_maps_game_data(self, mock_open, mock_sleep):
+        mock_open.return_value = FakeResponse(BGG_XML)
         game = bgg.fetch_game('459928', token='test-token')
 
         self.assertEqual(game['bgg_id'], 459928)
@@ -169,94 +216,195 @@ class FetchGameTests(SimpleTestCase):
         self.assertEqual(game['bgg_url'], 'https://boardgamegeek.com/boardgame/459928/')
         mock_sleep.assert_not_called()
 
-    @patch('boards.services.bgg.urlopen')
-    def test_rounds_weight_to_two_decimal_places(self, mock_urlopen):
+    @patch('boards.services.bgg._open_url')
+    def test_caches_successful_response(self, mock_open):
+        mock_open.return_value = FakeResponse(BGG_XML)
+        first = bgg.fetch_game('459928', token='test-token')
+        second = bgg.fetch_game('459928', token='test-token')
+
+        self.assertEqual(first, second)
+        self.assertEqual(mock_open.call_count, 1)
+        self.assertEqual(bgg.get_cached_game(459928), first)
+
+    @patch('boards.services.bgg._open_url')
+    def test_cached_game_does_not_require_token(self, mock_open):
+        mock_open.return_value = FakeResponse(BGG_XML)
+        bgg.fetch_game('459928', token='test-token')
+
+        with patch.dict('os.environ', {'BGG_API_TOKEN': ''}):
+            game = bgg.fetch_game('459928')
+
+        self.assertEqual(game['bgg_id'], 459928)
+        self.assertEqual(mock_open.call_count, 1)
+
+    @patch('boards.services.bgg._open_url')
+    def test_expired_cache_refetches_game(self, mock_open):
+        mock_open.side_effect = [FakeResponse(BGG_XML), FakeResponse(BGG_XML)]
+        bgg.fetch_game('459928', token='test-token')
+        cache.delete(f'{bgg.BGG_CACHE_KEY_PREFIX}459928')
+        bgg.fetch_game('459928', token='test-token')
+
+        self.assertEqual(mock_open.call_count, 2)
+
+    @patch('boards.services.bgg._open_url')
+    def test_errors_are_not_cached(self, mock_open):
+        mock_open.side_effect = [http_error(404), FakeResponse(BGG_XML)]
+        with self.assertRaises(bgg.BggError):
+            bgg.fetch_game('459928', token='test-token')
+        game = bgg.fetch_game('459928', token='test-token')
+
+        self.assertEqual(game['bgg_id'], 459928)
+        self.assertEqual(mock_open.call_count, 2)
+        self.assertIsNotNone(bgg.get_cached_game(459928))
+
+    @patch('boards.services.bgg._open_url')
+    def test_cache_backend_failure_falls_back_to_live_fetch(self, mock_open):
+        mock_open.return_value = FakeResponse(BGG_XML)
+        with (
+            patch('boards.services.bgg.cache.get', side_effect=RuntimeError),
+            patch('boards.services.bgg.cache.set', side_effect=RuntimeError),
+        ):
+            game = bgg.fetch_game('459928', token='test-token')
+
+        self.assertEqual(game['bgg_id'], 459928)
+        self.assertEqual(mock_open.call_count, 1)
+
+    @patch('boards.services.bgg._open_url')
+    def test_rounds_weight_to_two_decimal_places(self, mock_open):
         xml = BGG_XML.replace(b'value="3.25"', b'value="1.1673"')
-        mock_urlopen.return_value = FakeResponse(xml)
+        mock_open.return_value = FakeResponse(xml)
         game = bgg.fetch_game('459928', token='test-token')
         self.assertEqual(game['weight'], 1.17)
 
     @patch('boards.services.bgg.time.sleep')
-    @patch('boards.services.bgg.urlopen')
-    def test_retries_http_202(self, mock_urlopen, mock_sleep):
-        mock_urlopen.side_effect = [
+    @patch('boards.services.bgg._open_url')
+    def test_retries_http_202(self, mock_open, mock_sleep):
+        mock_open.side_effect = [
             FakeResponse(status=202),
             FakeResponse(BGG_XML),
         ]
         game = bgg.fetch_game('459928', token='test-token')
         self.assertEqual(game['bgg_id'], 459928)
-        self.assertEqual(mock_urlopen.call_count, 2)
+        self.assertEqual(mock_open.call_count, 2)
         mock_sleep.assert_called_once()
 
     @patch('boards.services.bgg.time.sleep')
-    @patch('boards.services.bgg.urlopen')
-    def test_retries_http_503(self, mock_urlopen, mock_sleep):
-        mock_urlopen.side_effect = [
+    @patch('boards.services.bgg._open_url')
+    def test_retries_http_503(self, mock_open, mock_sleep):
+        mock_open.side_effect = [
             http_error(503),
             FakeResponse(BGG_XML),
         ]
         game = bgg.fetch_game('459928', token='test-token')
         self.assertEqual(game['bgg_id'], 459928)
-        self.assertEqual(mock_urlopen.call_count, 2)
+        self.assertEqual(mock_open.call_count, 2)
 
     @patch('boards.services.bgg.time.sleep')
-    @patch('boards.services.bgg.urlopen')
-    def test_gives_up_after_repeated_202(self, mock_urlopen, mock_sleep):
-        mock_urlopen.return_value = FakeResponse(status=202)
+    @patch('boards.services.bgg._open_url')
+    def test_gives_up_after_repeated_202(self, mock_open, mock_sleep):
+        mock_open.return_value = FakeResponse(status=202)
         with self.assertRaises(bgg.BggError) as context:
             bgg.fetch_game('459928', token='test-token')
         self.assertEqual(context.exception.status, 503)
-        self.assertEqual(mock_urlopen.call_count, bgg.MAX_ATTEMPTS)
+        self.assertEqual(mock_open.call_count, bgg.MAX_ATTEMPTS)
 
-    @patch('boards.services.bgg.urlopen')
-    def test_http_401_is_reported(self, mock_urlopen):
-        mock_urlopen.side_effect = http_error(401)
+    @patch('boards.services.bgg._open_url')
+    def test_http_401_is_reported(self, mock_open):
+        mock_open.side_effect = http_error(401)
         with self.assertRaises(bgg.BggError) as context:
             bgg.fetch_game('459928', token='test-token')
         self.assertEqual(context.exception.status, 502)
 
-    @patch('boards.services.bgg.urlopen')
-    def test_http_403_is_reported(self, mock_urlopen):
-        mock_urlopen.side_effect = http_error(403)
+    @patch('boards.services.bgg._open_url')
+    def test_http_403_is_reported(self, mock_open):
+        mock_open.side_effect = http_error(403)
         with self.assertRaises(bgg.BggError) as context:
             bgg.fetch_game('459928', token='test-token')
         self.assertEqual(context.exception.status, 502)
 
-    @patch('boards.services.bgg.urlopen')
-    def test_http_404_is_reported(self, mock_urlopen):
-        mock_urlopen.side_effect = http_error(404)
+    @patch('boards.services.bgg._open_url')
+    def test_http_404_is_reported(self, mock_open):
+        mock_open.side_effect = http_error(404)
         with self.assertRaises(bgg.BggError) as context:
             bgg.fetch_game('459928', token='test-token')
         self.assertEqual(context.exception.status, 404)
 
     @patch('boards.services.bgg.time.sleep')
-    @patch('boards.services.bgg.urlopen')
-    def test_http_500_is_reported_after_retries(self, mock_urlopen, mock_sleep):
-        mock_urlopen.side_effect = http_error(500)
+    @patch('boards.services.bgg._open_url')
+    def test_http_500_is_reported_after_retries(self, mock_open, mock_sleep):
+        mock_open.side_effect = http_error(500)
         with self.assertRaises(bgg.BggError) as context:
             bgg.fetch_game('459928', token='test-token')
         self.assertEqual(context.exception.status, 503)
-        self.assertEqual(mock_urlopen.call_count, bgg.MAX_ATTEMPTS)
+        self.assertEqual(mock_open.call_count, bgg.MAX_ATTEMPTS)
 
     @patch('boards.services.bgg.time.sleep')
-    @patch('boards.services.bgg.urlopen')
-    def test_timeout_is_reported_after_retries(self, mock_urlopen, mock_sleep):
-        mock_urlopen.side_effect = URLError('timed out')
+    @patch('boards.services.bgg._open_url')
+    def test_timeout_is_reported_after_retries(self, mock_open, mock_sleep):
+        mock_open.side_effect = URLError('timed out')
         with self.assertRaises(bgg.BggError) as context:
             bgg.fetch_game('459928', token='test-token')
         self.assertEqual(context.exception.status, 503)
-        self.assertEqual(mock_urlopen.call_count, bgg.MAX_ATTEMPTS)
+        self.assertEqual(mock_open.call_count, bgg.MAX_ATTEMPTS)
 
-    @patch('boards.services.bgg.urlopen')
-    def test_invalid_xml_is_reported(self, mock_urlopen):
-        mock_urlopen.return_value = FakeResponse(b'<not-xml')
+    @patch('boards.services.bgg._open_url')
+    def test_invalid_xml_is_reported(self, mock_open):
+        mock_open.return_value = FakeResponse(b'<not-xml')
         with self.assertRaises(bgg.BggError) as context:
             bgg.fetch_game('459928', token='test-token')
         self.assertEqual(context.exception.status, 502)
 
-    @patch('boards.services.bgg.urlopen')
-    def test_missing_optional_data_does_not_raise(self, mock_urlopen):
-        mock_urlopen.return_value = FakeResponse(MINIMAL_XML)
+    @patch('boards.services.bgg._open_url')
+    def test_empty_xml_is_rejected(self, mock_open):
+        mock_open.return_value = FakeResponse(b'')
+        with self.assertRaises(bgg.BggError) as context:
+            bgg.fetch_game('459928', token='test-token')
+        self.assertEqual(context.exception.status, 502)
+
+    @patch('boards.services.bgg._open_url')
+    def test_doctype_is_rejected(self, mock_open):
+        unsafe_xml = (
+            b'<?xml version="1.0"?><!DOCTYPE items [<!ENTITY x "boom">]>'
+            b'<items><item id="1"><name type="primary" value="&x;"/></item></items>'
+        )
+        mock_open.return_value = FakeResponse(unsafe_xml)
+        with self.assertRaises(bgg.BggError) as context:
+            bgg.fetch_game('1', token='test-token')
+        self.assertEqual(context.exception.status, 502)
+
+    @patch('boards.services.bgg._open_url')
+    def test_oversized_content_length_is_rejected(self, mock_open):
+        mock_open.return_value = FakeResponse(
+            BGG_XML,
+            headers={'Content-Length': str(bgg.MAX_XML_BYTES + 1)},
+        )
+        with self.assertRaises(bgg.BggError) as context:
+            bgg.fetch_game('459928', token='test-token')
+        self.assertEqual(context.exception.status, 502)
+
+    @patch('boards.services.bgg.MAX_XML_BYTES', 10)
+    @patch('boards.services.bgg._open_url')
+    def test_oversized_stream_is_rejected(self, mock_open):
+        mock_open.return_value = FakeResponse(b'x' * 11)
+        with self.assertRaises(bgg.BggError) as context:
+            bgg.fetch_game('459928', token='test-token')
+        self.assertEqual(context.exception.status, 502)
+
+    @patch('boards.services.bgg._open_url')
+    def test_untrusted_thumbnail_is_discarded(self, mock_open):
+        xml = BGG_XML.replace(
+            b'https://cf.geekdo-images.com/thumb.jpg',
+            b'https://evil.example/thumb.jpg',
+        )
+        mock_open.return_value = FakeResponse(xml)
+        game = bgg.fetch_game('459928', token='test-token')
+
+        self.assertEqual(game['thumbnail'], '')
+        self.assertEqual(game['image'], 'https://cf.geekdo-images.com/image.jpg')
+
+    @patch('boards.services.bgg._open_url')
+    def test_missing_optional_data_does_not_raise(self, mock_open):
+        mock_open.return_value = FakeResponse(MINIMAL_XML)
         game = bgg.fetch_game('1', token='test-token')
         self.assertEqual(game['name'], 'Bez danych')
         self.assertEqual(game['image'], '')
@@ -267,15 +415,16 @@ class FetchGameTests(SimpleTestCase):
         self.assertIsNone(game['playing_time'])
         self.assertIsNone(game['weight'])
 
-    @patch('boards.services.bgg.urlopen')
-    def test_missing_best_returns_none(self, mock_urlopen):
-        mock_urlopen.return_value = FakeResponse(NO_BEST_XML)
+    @patch('boards.services.bgg._open_url')
+    def test_missing_best_returns_none(self, mock_open):
+        mock_open.return_value = FakeResponse(NO_BEST_XML)
         game = bgg.fetch_game('2', token='test-token')
         self.assertIsNone(game['best_players'])
 
 
 class FetchBggEndpointTests(TestCase):
     def setUp(self):
+        cache.clear()
         self.url = reverse('boards:fetch_bgg_game')
 
     @patch('boards.views.fetch_game')
@@ -302,13 +451,11 @@ class FetchBggEndpointTests(TestCase):
         self.assertEqual(response.status_code, 404)
         self.assertEqual(response.json()['error'], 'Nie znaleziono gry.')
 
-    @patch('boards.views.fetch_game')
-    def test_validation_error_is_returned_as_json(self, mock_fetch):
-        mock_fetch.side_effect = bgg.BggValidationError('Podaj poprawne ID.')
+    def test_validation_error_is_returned_as_json(self):
         response = self.client.post(self.url, {'bgg_query': 'zle'})
 
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json()['error'], 'Podaj poprawne ID.')
+        self.assertIn('Podaj poprawne ID', response.json()['error'])
 
     def test_get_is_not_allowed(self):
         response = self.client.get(self.url)
@@ -319,27 +466,68 @@ class FetchBggEndpointTests(TestCase):
         response = client.post(self.url, {'bgg_query': '459928'})
         self.assertEqual(response.status_code, 403)
 
-    @patch('boards.services.bgg.urlopen')
-    def test_endpoint_uses_env_token_without_leaking_it(self, mock_urlopen):
-        mock_urlopen.return_value = FakeResponse(BGG_XML)
+    @patch('boards.services.bgg._open_url')
+    def test_endpoint_uses_env_token_without_leaking_it(self, mock_open):
+        mock_open.return_value = FakeResponse(BGG_XML)
         with patch.dict('os.environ', {'BGG_API_TOKEN': 'super-secret-token'}):
             response = self.client.post(self.url, {'bgg_query': '459928'})
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()['bgg_id'], 459928)
         self.assertNotIn('super-secret-token', response.content.decode())
-        request = mock_urlopen.call_args.args[0]
+        request = mock_open.call_args.args[0]
         self.assertEqual(request.get_header('Authorization'), 'Bearer super-secret-token')
         self.assertEqual(Game.objects.count(), 0)
 
-    @patch('boards.services.bgg.urlopen')
-    def test_missing_token_returns_configuration_error(self, mock_urlopen):
+    @patch('boards.services.bgg._open_url')
+    def test_missing_token_returns_configuration_error(self, mock_open):
         with patch.dict('os.environ', {'BGG_API_TOKEN': ''}):
             response = self.client.post(self.url, {'bgg_query': '459928'})
 
         self.assertEqual(response.status_code, 503)
         self.assertIn('BGG_API_TOKEN', response.json()['error'])
-        mock_urlopen.assert_not_called()
+        mock_open.assert_not_called()
+
+    @patch('boards.views.fetch_game')
+    def test_rate_limit_returns_429_after_limit(self, mock_fetch):
+        mock_fetch.return_value = {'bgg_id': 459928, 'name': 'Gra'}
+        with patch('boards.views.BGG_RATE_LIMIT_MAX', 1):
+            first = self.client.post(self.url, {'bgg_query': '459928'})
+            second = self.client.post(self.url, {'bgg_query': '459928'})
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 429)
+        self.assertIn('Zbyt wiele zapytań', second.json()['error'])
+        self.assertEqual(mock_fetch.call_count, 1)
+
+    @patch('boards.views.fetch_game')
+    def test_rate_limit_is_per_client_address(self, mock_fetch):
+        mock_fetch.return_value = {'bgg_id': 459928, 'name': 'Gra'}
+        with patch('boards.views.BGG_RATE_LIMIT_MAX', 1):
+            first = self.client.post(
+                self.url, {'bgg_query': '459928'}, REMOTE_ADDR='10.0.0.1',
+            )
+            second = self.client.post(
+                self.url, {'bgg_query': '459928'}, REMOTE_ADDR='10.0.0.2',
+            )
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(mock_fetch.call_count, 2)
+
+    @patch('boards.views.fetch_game')
+    def test_cached_game_bypasses_rate_limit(self, mock_fetch):
+        cached = {'bgg_id': 459928, 'name': 'Gra z cache'}
+        mock_fetch.return_value = cached
+        with (
+            patch('boards.views.get_cached_game', return_value=cached),
+            patch('boards.views._bgg_rate_limit_exceeded') as mock_rate_limit,
+        ):
+            response = self.client.post(self.url, {'bgg_query': '459928'})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['name'], 'Gra z cache')
+        mock_rate_limit.assert_not_called()
 
 
 class CreateTableBggTests(TestCase):
@@ -394,6 +582,16 @@ class CreateTableBggTests(TestCase):
         self.assertEqual(game.best_players, 4)
         self.assertEqual(game.thumbnail, 'https://cf.geekdo-images.com/thumb.jpg')
         self.assertEqual(game.link, 'https://boardgamegeek.com/boardgame/459928/')
+
+    def test_create_discards_untrusted_bgg_thumbnail(self):
+        response = self.client.post(
+            self.url,
+            self.payload(bgg_thumbnail='https://evil.example/thumb.jpg'),
+        )
+
+        self.assertEqual(response.status_code, 302)
+        game = Game.objects.get(name='Gra z BGG')
+        self.assertEqual(game.thumbnail, '')
 
     def test_weight_is_rounded_to_two_decimal_places(self):
         response = self.client.post(self.url, self.payload(weight='1.1673'))
@@ -455,6 +653,8 @@ class CreateTableBggTests(TestCase):
         self.assertContains(response, 'id_bgg_query')
         self.assertContains(response, 'id="bgg-fetch"')
         self.assertContains(response, 'powered_by_bgg.png')
+        self.assertContains(response, "setField('name', data.name)")
+        self.assertContains(response, "setField('bgg_thumbnail'")
 
     def test_board_card_shows_thumbnail(self):
         self.client.post(self.url, self.payload())
