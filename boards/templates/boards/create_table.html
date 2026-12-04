@@ -6,14 +6,14 @@
   <div class="breadcrumbs mb-5 text-sm">
     <ul>
       <li><a href="{% url 'boards:index' %}">Wydarzenia</a></li>
-      <li><a href="{% url 'boards:board_day' event.pk day.day_index %}">{{ event.name }}</a></li>
+      <li><a href="{% url 'boards:board' event.pk %}#session-{{ session.pk }}">{{ event.name }}</a></li>
       <li>Załóż stolik</li>
     </ul>
   </div>
 
   <div class="mx-auto max-w-xl">
     <header class="mb-6">
-      <p class="text-xs font-bold uppercase tracking-[0.2em] text-primary">{{ day.label }}</p>
+      <p class="text-xs font-bold uppercase tracking-[0.2em] text-primary">{{ session.label }}</p>
       <h1 class="mt-1 font-display text-3xl font-bold">Załóż stolik z grą</h1>
       <p class="mt-2 text-base-content/70">
         Pojawiasz się ze swoją grą i szukasz chętnych? Utwórz stolik wirtualny. Gdy zbierze się wymagana liczba osób,
@@ -56,7 +56,7 @@
         {% endfor %}
 
         <div class="flex flex-wrap items-center justify-between gap-3 pt-4">
-          <a class="btn btn-ghost btn-sm" href="{% url 'boards:board_day' event.pk day.day_index %}">Anuluj</a>
+          <a class="btn btn-ghost btn-sm" href="{% url 'boards:board' event.pk %}#session-{{ session.pk }}">Anuluj</a>
           <button class="btn btn-primary" type="submit">Utwórz stolik</button>
         </div>
       </div>

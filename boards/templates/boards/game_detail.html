@@ -6,7 +6,7 @@
   <div class="breadcrumbs mb-5 text-sm">
     <ul>
       <li><a href="{% url 'boards:index' %}">Wydarzenia</a></li>
-      <li><a href="{% url 'boards:board_day' event.pk game.table.day.day_index %}">{{ event.name }}</a></li>
+      <li><a href="{% url 'boards:board' event.pk %}#session-{{ session.pk }}">{{ event.name }}</a></li>
       <li>{{ game.table.label }}</li>
     </ul>
   </div>
@@ -21,8 +21,11 @@
 
         <div class="flex flex-wrap gap-2">
           <span class="badge badge-lg {% if game.is_spontaneous %}badge-accent{% elif game.is_reserved %}badge-success{% else %}badge-ghost{% endif %}">{{ game.status_label }}</span>
-          <span class="badge badge-lg badge-neutral">{{ game.start_time|time:"H:i" }}</span>
+          <span class="badge badge-lg badge-neutral">{{ game.start_datetime|date:"l j E, H:i" }}</span>
           <span class="badge badge-lg badge-ghost">{{ game.length_minutes }} min</span>
+          {% if game.end_datetime %}
+            <span class="badge badge-lg badge-ghost">do {{ game.end_datetime|date:"l j E, H:i" }}</span>
+          {% endif %}
           <span class="badge badge-lg badge-ghost">poziom {{ game.weight|floatformat:1 }}</span>
           {% if not game.is_spontaneous %}
             {% if game.reservation_threshold %}

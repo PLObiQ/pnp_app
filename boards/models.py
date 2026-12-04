@@ -1,13 +1,22 @@
-from datetime import time
+from datetime import timedelta
 
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.formats import date_format
 
 SPONTANEOUS_TABLE_COUNT = 2
 SPONTANEOUS_TABLE_NAME = 'Gry spontaniczne'
 SPONTANEOUS_GAME_NAME = 'Gry spontaniczne'
+
+
+def _local(value):
+    if value is None:
+        return None
+    if timezone.is_aware(value):
+        return timezone.localtime(value)
+    return value
 
 
 class Event(models.Model):
@@ -26,7 +35,14 @@ class Event(models.Model):
 
     @property
     def date_label(self):
-        dates = [day.day_date for day in self.days.all() if day.day_date]
+        dates = []
+        for session in self.sessions.all():
+            start = _local(session.start_datetime)
+            end = _local(session.end_datetime)
+            if start:
+                dates.append(start.date())
+            if end:
+                dates.append(end.date())
         if not dates:
             return ''
         first = min(dates)
@@ -36,35 +52,54 @@ class Event(models.Model):
         return f'{date_format(first, "j E")} – {date_format(last, "j E Y")}'
 
 
-class EventDay(models.Model):
-    event = models.ForeignKey(Event, related_name='days', on_delete=models.CASCADE)
-    day_index = models.PositiveIntegerField()
-    day_date = models.DateField(null=True, blank=True)
-    day_name = models.CharField(max_length=120, blank=True)
-    start_time = models.TimeField(default=time(10, 0))
-    end_time = models.TimeField(default=time(22, 0))
+class EventSession(models.Model):
+    event = models.ForeignKey(Event, related_name='sessions', on_delete=models.CASCADE)
+    name = models.CharField(max_length=120, blank=True)
+    start_datetime = models.DateTimeField()
+    end_datetime = models.DateTimeField()
 
     class Meta:
-        ordering = ['day_index']
-        constraints = [
-            models.UniqueConstraint(fields=['event', 'day_index'], name='unique_day_index_per_event')
-        ]
+        ordering = ['start_datetime', 'pk']
 
     def __str__(self):
         return self.label
 
+    def clean(self):
+        super().clean()
+        if not self.start_datetime or not self.end_datetime:
+            return
+        if self.end_datetime <= self.start_datetime:
+            raise ValidationError({
+                'end_datetime': 'Koniec sesji musi być późniejszy niż początek.'
+            })
+        if not self.event_id:
+            return
+        overlapping = EventSession.objects.filter(
+            event_id=self.event_id,
+            start_datetime__lt=self.end_datetime,
+            end_datetime__gt=self.start_datetime,
+        )
+        if self.pk:
+            overlapping = overlapping.exclude(pk=self.pk)
+        if overlapping.exists():
+            raise ValidationError(
+                'Sesje tego wydarzenia nie mogą się nakładać czasowo.'
+            )
+
     @property
     def label(self):
-        if self.day_name:
-            return self.day_name
-        if self.day_date:
-            return self.day_date.strftime('%d.%m')
-        return f'Dzień {self.day_index}'
+        start = _local(self.start_datetime)
+        end = _local(self.end_datetime)
+        if not start or not end:
+            return 'Sesja'
+        if start.date() == end.date():
+            return f'{date_format(start, "l j E, H:i")} – {date_format(end, "H:i")}'
+        return f'{date_format(start, "l j E, H:i")} – {date_format(end, "l j E, H:i")}'
 
 
 class GameTable(models.Model):
     event = models.ForeignKey(Event, related_name='tables', on_delete=models.CASCADE)
-    day = models.ForeignKey(EventDay, related_name='tables', on_delete=models.CASCADE)
+    session = models.ForeignKey(EventSession, related_name='tables', on_delete=models.CASCADE)
     table_number = models.PositiveIntegerField()
     table_name = models.CharField(max_length=120, blank=True)
     host_name = models.CharField(max_length=120, blank=True)
@@ -73,7 +108,10 @@ class GameTable(models.Model):
     class Meta:
         ordering = ['table_number']
         constraints = [
-            models.UniqueConstraint(fields=['day', 'table_number'], name='unique_table_number_per_day')
+            models.UniqueConstraint(
+                fields=['session', 'table_number'],
+                name='unique_table_number_per_session',
+            )
         ]
 
     def __str__(self):
@@ -81,14 +119,16 @@ class GameTable(models.Model):
 
     def clean(self):
         super().clean()
-        if not self.is_spontaneous or not self.day_id:
+        if not self.is_spontaneous or not self.session_id:
             return
-        other_spontaneous = GameTable.objects.filter(day_id=self.day_id, is_spontaneous=True)
+        other_spontaneous = GameTable.objects.filter(
+            session_id=self.session_id, is_spontaneous=True,
+        )
         if self.pk:
             other_spontaneous = other_spontaneous.exclude(pk=self.pk)
         if other_spontaneous.count() >= SPONTANEOUS_TABLE_COUNT:
             raise ValidationError({
-                'is_spontaneous': f'Na jeden dzień przypadają dokładnie {SPONTANEOUS_TABLE_COUNT} stoły spontaniczne.'
+                'is_spontaneous': f'Na jedną sesję przypadają dokładnie {SPONTANEOUS_TABLE_COUNT} stoły spontaniczne.'
             })
 
     @property
@@ -105,7 +145,7 @@ class Game(models.Model):
     weight = models.FloatField(default=1)
     max_players = models.PositiveIntegerField(default=4)
     reservation_threshold = models.PositiveIntegerField(null=True, blank=True)
-    start_time = models.TimeField()
+    start_datetime = models.DateTimeField()
     thumbnail = models.URLField(blank=True)
     link = models.URLField(blank=True)
     brings_name = models.CharField(max_length=120, blank=True)
@@ -113,26 +153,44 @@ class Game(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        ordering = ['start_time', 'created_at']
+        ordering = ['start_datetime', 'created_at']
 
     def __str__(self):
         return self.name
 
     def clean(self):
         super().clean()
-        if self.reservation_threshold is None:
-            return
-        if self.reservation_threshold < 1:
-            raise ValidationError({
-                'reservation_threshold': 'Próg rezerwacji musi wynosić co najmniej 1.'
-            })
-        if self.max_players and self.reservation_threshold > self.max_players:
-            raise ValidationError({
-                'reservation_threshold': 'Próg rezerwacji nie może przekraczać maksymalnej liczby graczy.'
-            })
+        errors = {}
+        if self.length_minutes is not None and self.length_minutes <= 0:
+            errors['length_minutes'] = 'Czas trwania gry musi być większy od zera.'
+        if self.reservation_threshold is not None:
+            if self.reservation_threshold < 1:
+                errors['reservation_threshold'] = 'Próg rezerwacji musi wynosić co najmniej 1.'
+            elif self.max_players and self.reservation_threshold > self.max_players:
+                errors['reservation_threshold'] = 'Próg rezerwacji nie może przekraczać maksymalnej liczby graczy.'
+        if (
+            self.start_datetime
+            and self.length_minutes
+            and self.length_minutes > 0
+            and self.table_id
+        ):
+            session = self.table.session
+            game_end = self.start_datetime + timedelta(minutes=self.length_minutes)
+            if self.start_datetime < session.start_datetime:
+                errors['start_datetime'] = 'Gra nie może rozpocząć się przed sesją.'
+            elif game_end > session.end_datetime:
+                errors['start_datetime'] = 'Gra musi zakończyć się najpóźniej wraz z sesją.'
+        if errors:
+            raise ValidationError(errors)
 
     def get_absolute_url(self):
         return reverse('boards:game_detail', args=[self.pk])
+
+    @property
+    def end_datetime(self):
+        if not self.start_datetime:
+            return None
+        return self.start_datetime + timedelta(minutes=self.length_minutes)
 
     @property
     def active_players(self):
@@ -236,40 +294,48 @@ class Player(models.Model):
         return self.name
 
 
-def next_table_number(day):
-    used = set(day.tables.values_list('table_number', flat=True))
+def next_table_number(session):
+    used = set(session.tables.values_list('table_number', flat=True))
     number = 1
     while number in used:
         number += 1
     return number
 
 
-def ensure_spontaneous_tables(day):
+def ensure_spontaneous_tables(session):
     with transaction.atomic():
-        tables = list(day.tables.select_for_update().filter(is_spontaneous=True).order_by('table_number'))
+        tables = list(
+            session.tables.select_for_update()
+            .filter(is_spontaneous=True)
+            .order_by('table_number')
+        )
+        total_minutes = int(
+            (session.end_datetime - session.start_datetime).total_seconds() // 60
+        )
+        game_length = min(60, total_minutes) if total_minutes > 0 else 1
         for table in tables:
             if not table.games.exists():
                 Game.objects.create(
                     table=table,
                     name=SPONTANEOUS_GAME_NAME,
-                    start_time=day.start_time,
-                    length_minutes=60,
+                    start_datetime=session.start_datetime,
+                    length_minutes=game_length,
                     max_players=8,
                 )
         missing = SPONTANEOUS_TABLE_COUNT - len(tables)
         for _ in range(max(missing, 0)):
             table = GameTable.objects.create(
-                event=day.event,
-                day=day,
-                table_number=next_table_number(day),
+                event=session.event,
+                session=session,
+                table_number=next_table_number(session),
                 table_name=SPONTANEOUS_TABLE_NAME,
                 is_spontaneous=True,
             )
             Game.objects.create(
                 table=table,
                 name=SPONTANEOUS_GAME_NAME,
-                start_time=day.start_time,
-                length_minutes=60,
+                start_datetime=session.start_datetime,
+                length_minutes=game_length,
                 max_players=8,
             )
-    return list(day.tables.filter(is_spontaneous=True).order_by('table_number'))
+    return list(session.tables.filter(is_spontaneous=True).order_by('table_number'))

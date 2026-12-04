@@ -8,7 +8,7 @@
           <span class="block h-4 w-4 rounded-full ring-4 ring-base-100 {{ slot_color }}"></span>
         </div>
         <div class="timeline-start mb-8 md:text-end">
-          <time class="font-display text-2xl font-bold tabular-nums">{{ slot.time|time:"H:i" }}</time>
+          <time class="font-display text-lg font-bold tabular-nums">{{ slot.time|date:"l j E, H:i" }}</time>
         </div>
         <div class="timeline-end mb-8 w-full">
           <div class="grid gap-4 sm:grid-cols-[repeat(auto-fit,minmax(16rem,1fr))]">

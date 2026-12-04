@@ -1,13 +1,20 @@
-from datetime import time, timedelta
+from datetime import datetime, time, timedelta
 
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 
-from boards.models import Event, EventDay, Game, GameTable, Player, ensure_spontaneous_tables
+from boards.models import Event, EventSession, Game, GameTable, Player, ensure_spontaneous_tables
+
+
+def _aware(day, value):
+    return timezone.make_aware(
+        datetime.combine(day, value),
+        timezone.get_current_timezone(),
+    )
 
 
 class Command(BaseCommand):
-    help = 'Tworzy przykładowe wydarzenie z dniami, stołami, grami i zapisami.'
+    help = 'Tworzy przykładowe wydarzenie z sesjami, stołami, grami i zapisami.'
 
     def add_arguments(self, parser):
         parser.add_argument('--reset', action='store_true', help='Usuwa istniejące wydarzenia przed seedowaniem.')
@@ -22,31 +29,27 @@ class Command(BaseCommand):
 
         today = timezone.localdate()
         event = Event.objects.create(name='Klubowy wieczór planszowy')
-        day_one = EventDay.objects.create(
+        session_one = EventSession.objects.create(
             event=event,
-            day_index=1,
-            day_date=today,
-            day_name='Piątek',
-            start_time=time(17, 0),
-            end_time=time(23, 0),
+            name='Piątek',
+            start_datetime=_aware(today, time(17, 0)),
+            end_datetime=_aware(today, time(23, 0)),
         )
-        day_two = EventDay.objects.create(
+        session_two = EventSession.objects.create(
             event=event,
-            day_index=2,
-            day_date=today + timedelta(days=1),
-            day_name='Sobota',
-            start_time=time(11, 0),
-            end_time=time(23, 0),
+            name='Sobota',
+            start_datetime=_aware(today + timedelta(days=1), time(11, 0)),
+            end_datetime=_aware(today + timedelta(days=1), time(23, 0)),
         )
 
-        table_one = GameTable.objects.create(event=event, day=day_one, table_number=1, table_name='Strefa euro', host_name='Marcin')
-        table_two = GameTable.objects.create(event=event, day=day_one, table_number=2, host_name='Kuba')
-        GameTable.objects.create(event=event, day=day_two, table_number=1, table_name='Ciężkie tytuły')
+        table_one = GameTable.objects.create(event=event, session=session_one, table_number=1, table_name='Strefa euro', host_name='Marcin')
+        table_two = GameTable.objects.create(event=event, session=session_one, table_number=2, host_name='Kuba')
+        GameTable.objects.create(event=event, session=session_two, table_number=1, table_name='Ciężkie tytuły')
 
         carcassonne = Game.objects.create(
             table=table_one,
             name='Carcassonne',
-            start_time=time(17, 30),
+            start_datetime=_aware(today, time(17, 30)),
             length_minutes=45,
             weight=1.9,
             max_players=5,
@@ -60,7 +63,7 @@ class Command(BaseCommand):
         azul = Game.objects.create(
             table=table_one,
             name='Azul',
-            start_time=time(18, 30),
+            start_datetime=_aware(today, time(18, 30)),
             length_minutes=40,
             weight=2.0,
             max_players=4,
@@ -74,7 +77,7 @@ class Command(BaseCommand):
         brass = Game.objects.create(
             table=table_two,
             name='Brass: Birmingham',
-            start_time=time(19, 0),
+            start_datetime=_aware(today, time(19, 0)),
             length_minutes=150,
             weight=4.0,
             max_players=4,
@@ -85,7 +88,7 @@ class Command(BaseCommand):
         for name in ['Kuba', 'Ala']:
             Player.objects.create(game=brass, name=name)
 
-        ensure_spontaneous_tables(day_one)
-        ensure_spontaneous_tables(day_two)
+        ensure_spontaneous_tables(session_one)
+        ensure_spontaneous_tables(session_two)
 
-        self.stdout.write(self.style.SUCCESS(f'Utworzono wydarzenie „{event.name}” z 2 dniami i stołami.'))
+        self.stdout.write(self.style.SUCCESS(f'Utworzono wydarzenie „{event.name}” z 2 sesjami i stołami.'))

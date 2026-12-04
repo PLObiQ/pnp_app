@@ -3,6 +3,7 @@
     <div class="flex flex-wrap items-center gap-1.5">
       <span class="badge badge-sm {% if game.is_spontaneous %}badge-accent{% elif game.is_reserved %}badge-success{% else %}badge-ghost{% endif %}">{{ game.status_label }}</span>
       <span class="badge badge-secondary badge-sm">Stół {{ game.table.table_number }}</span>
+      <span class="badge badge-ghost badge-sm">{{ game.start_datetime|date:"d.m, H:i" }}</span>
       <span class="badge badge-ghost badge-sm">{{ game.length_minutes }} min</span>
       <span class="badge badge-ghost badge-sm">poziom {{ game.weight|floatformat:1 }}</span>
       {% if not game.is_spontaneous %}
