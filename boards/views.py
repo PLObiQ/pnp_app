@@ -3,6 +3,7 @@ from itertools import groupby
 from django.contrib import messages
 from django.db import transaction
 from django.db.models import Count, Q
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -11,6 +12,7 @@ from django.views.decorators.http import require_POST
 
 from .forms import CreateTableForm, JoinForm
 from .models import Event, EventSession, Game, GameTable, Player, ensure_spontaneous_tables, next_table_number
+from .services.bgg import BggError, fetch_game
 
 
 def _safe_next(request, fallback):
@@ -88,17 +90,25 @@ def create_table(request, event_id, session_id):
                     table_number=next_table_number(selected_session),
                     host_name=data['host_name'],
                 )
+                bgg_id = data.get('bgg_id')
+                link = data.get('link')
+                if not link and bgg_id:
+                    link = f'https://boardgamegeek.com/boardgame/{bgg_id}/'
                 game = Game.objects.create(
                     table=table,
                     name=data['name'],
                     start_datetime=data['start_datetime'],
                     length_minutes=data['length_minutes'],
                     weight=data['weight'],
+                    min_players=data.get('min_players'),
                     max_players=data['max_players'],
+                    best_players=data.get('best_players'),
+                    bgg_id=bgg_id,
                     reservation_threshold=data['reservation_threshold'],
+                    thumbnail=data.get('bgg_thumbnail') or '',
                     brings_name=data['host_name'],
                     comment=data['comment'],
-                    link=data['link'],
+                    link=link or '',
                 )
                 if data.get('auto_join'):
                     game.add_player(data['host_name'])
@@ -116,6 +126,15 @@ def create_table(request, event_id, session_id):
         'session': session,
         'form': form,
     })
+
+
+@require_POST
+def fetch_bgg_game(request):
+    try:
+        data = fetch_game(request.POST.get('bgg_query', ''))
+    except BggError as exc:
+        return JsonResponse({'error': exc.message}, status=exc.status)
+    return JsonResponse(data)
 
 
 def game_detail(request, game_id):

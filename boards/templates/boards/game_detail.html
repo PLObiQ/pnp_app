@@ -14,9 +14,22 @@
   <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
     <article class="card border border-base-300 border-t-4 border-t-primary bg-base-100 shadow-sm">
       <div class="card-body gap-5 p-5 sm:p-7">
+        {% if game.thumbnail %}
+          <img
+            class="mx-auto h-44 w-auto rounded-box bg-base-200 object-contain"
+            src="{{ game.thumbnail }}"
+            alt="Okładka gry {{ game.name }}"
+            loading="lazy"
+            decoding="async"
+            referrerpolicy="no-referrer"
+          >
+        {% endif %}
         <div>
           <p class="text-xs font-bold uppercase tracking-[0.2em] text-primary">{{ game.table.label }}</p>
           <h1 class="mt-1 font-display text-3xl font-bold leading-tight sm:text-4xl">{{ game.name }}</h1>
+          {% if game.bgg_id %}
+            <p class="mt-1 text-xs text-base-content/60">ID BGG: {{ game.bgg_id }}</p>
+          {% endif %}
         </div>
 
         <div class="flex flex-wrap gap-2">
@@ -26,7 +39,7 @@
           {% if game.end_datetime %}
             <span class="badge badge-lg badge-ghost">do {{ game.end_datetime|date:"l j E, H:i" }}</span>
           {% endif %}
-          <span class="badge badge-lg badge-ghost">poziom {{ game.weight|floatformat:1 }}</span>
+          <span class="badge badge-lg badge-ghost">poziom {{ game.weight|floatformat:2 }}</span>
           {% if not game.is_spontaneous %}
             {% if game.reservation_threshold %}
               <span class="badge badge-lg badge-outline">próg {{ game.reservation_threshold }}</span>
@@ -55,7 +68,9 @@
         {% endif %}
         {% if game.link %}
           <div>
-            <a class="btn btn-outline btn-sm" href="{{ game.link }}" target="_blank" rel="noopener">Strona gry</a>
+            <a class="btn btn-outline btn-sm" href="{{ game.link }}" target="_blank" rel="noopener">
+              {% if game.bgg_id %}Zobacz w BoardGameGeek{% else %}Strona gry{% endif %}
+            </a>
           </div>
         {% endif %}
 

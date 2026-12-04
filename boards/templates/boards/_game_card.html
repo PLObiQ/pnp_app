@@ -1,22 +1,39 @@
 <article class="card h-full border border-base-300 border-t-4 border-t-primary bg-base-100 shadow-sm transition hover:shadow-md [&:nth-child(3n+2)]:border-t-accent [&:nth-child(3n+3)]:border-t-success">
   <div class="card-body gap-3 p-4">
+    <div class="flex items-center gap-4">
+      {% if game.thumbnail %}
+        <img
+          class="h-44 w-44 shrink-0 rounded-box bg-base-200 object-contain"
+          src="{{ game.thumbnail }}"
+          alt="Okładka gry {{ game.name }}"
+          loading="lazy"
+          decoding="async"
+          referrerpolicy="no-referrer"
+        >
+      {% endif %}
+      <div class="min-w-0 flex-1">
+        <h3 class="card-title font-display text-lg leading-snug">
+          <a class="link link-hover" href="{{ game.get_absolute_url }}">{{ game.name }}</a>
+        </h3>
+      </div>
+    </div>
+
     <div class="flex flex-wrap items-center gap-1.5">
-      <span class="badge badge-sm {% if game.is_spontaneous %}badge-accent{% elif game.is_reserved %}badge-success{% else %}badge-ghost{% endif %}">{{ game.status_label }}</span>
-      <span class="badge badge-secondary badge-sm">Stół {{ game.table.table_number }}</span>
       <span class="badge badge-ghost badge-sm">{{ game.start_datetime|date:"d.m, H:i" }}</span>
       <span class="badge badge-ghost badge-sm">{{ game.length_minutes }} min</span>
-      <span class="badge badge-ghost badge-sm">poziom {{ game.weight|floatformat:1 }}</span>
-      {% if not game.is_spontaneous %}
-        {% if game.reservation_threshold %}
-          <span class="badge badge-outline badge-sm">próg {{ game.reservation_threshold }}</span>
-        {% endif %}
-        <span class="badge badge-sm ml-auto {% if game.is_full %}badge-error{% else %}badge-secondary{% endif %}">{{ game.seats_taken }}/{{ game.max_players }} zapisanych</span>
+      <span class="badge badge-ghost badge-sm">poziom {{ game.weight|floatformat:2 }}</span>
+      {% if not game.is_spontaneous and game.reservation_threshold %}
+        <span class="badge badge-outline badge-sm">próg {{ game.reservation_threshold }}</span>
       {% endif %}
     </div>
 
-    <h3 class="card-title font-display text-lg leading-snug">
-      <a class="link link-hover" href="{{ game.get_absolute_url }}">{{ game.name }}</a>
-    </h3>
+    <div class="flex flex-wrap items-center gap-1.5">
+      <span class="badge badge-sm {% if game.is_spontaneous %}badge-accent{% elif game.is_reserved %}badge-success{% else %}badge-ghost{% endif %}">{{ game.status_label }}</span>
+      <span class="badge badge-secondary badge-sm">Stół {{ game.table.table_number }}</span>
+      {% if not game.is_spontaneous %}
+        <span class="badge badge-sm {% if game.is_full %}badge-error{% else %}badge-secondary{% endif %}">{{ game.seats_taken }}/{{ game.max_players }} zapisanych</span>
+      {% endif %}
+    </div>
 
     {% if game.table.host_name %}
       <p class="text-sm text-base-content/70">przynosi <span class="font-semibold text-base-content">{{ game.table.host_name }}</span></p>

@@ -6,6 +6,15 @@ from .models import EventSession
 
 
 class CreateTableForm(forms.Form):
+    bgg_query = forms.CharField(
+        required=False,
+        max_length=500,
+        label='ID lub URL gry z BoardGameGeek',
+        widget=forms.TextInput(attrs={
+            'class': 'input w-full',
+            'placeholder': 'np. 459928 lub https://boardgamegeek.com/boardgame/459928/',
+        }),
+    )
     session = forms.ModelChoiceField(
         queryset=EventSession.objects.none(),
         label='Sesja',
@@ -45,7 +54,14 @@ class CreateTableForm(forms.Form):
         max_value=5,
         initial=1,
         label='Poziom zaawansowania',
-        widget=forms.NumberInput(attrs={'class': 'input w-full', 'step': '0.1'}),
+        widget=forms.NumberInput(attrs={'class': 'input w-full', 'step': '0.01'}),
+    )
+    min_players = forms.IntegerField(
+        required=False,
+        min_value=1,
+        label='Minimalna liczba graczy',
+        help_text='Dane z BGG są opcjonalne i można je zmienić ręcznie.',
+        widget=forms.NumberInput(attrs={'class': 'input w-full'}),
     )
     max_players = forms.IntegerField(
         min_value=1,
@@ -53,8 +69,16 @@ class CreateTableForm(forms.Form):
         label='Maksymalna liczba graczy',
         widget=forms.NumberInput(attrs={'class': 'input w-full'}),
     )
+    best_players = forms.IntegerField(
+        required=False,
+        min_value=1,
+        label='Najlepsza liczba graczy',
+        help_text='Rekomendacja BGG; nie musi być równa maksymalnej liczbie graczy.',
+        widget=forms.NumberInput(attrs={'class': 'input w-full'}),
+    )
     reservation_threshold = forms.IntegerField(
         min_value=1,
+        required=False,
         label='Minimalna liczba zapisanych do rezerwacji',
         help_text='Po osiągnięciu tej liczby stolik staje się zarezerwowany.',
         widget=forms.NumberInput(attrs={'class': 'input w-full'}),
@@ -69,6 +93,15 @@ class CreateTableForm(forms.Form):
         label='Link do gry',
         widget=forms.URLInput(attrs={'class': 'input w-full', 'placeholder': 'https://...'}),
     )
+    bgg_id = forms.IntegerField(
+        required=False,
+        min_value=1,
+        widget=forms.HiddenInput(),
+    )
+    bgg_thumbnail = forms.URLField(
+        required=False,
+        widget=forms.HiddenInput(),
+    )
 
     def __init__(self, *args, event=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -78,15 +111,38 @@ class CreateTableForm(forms.Form):
                 'start_datetime', 'pk',
             )
 
+    def clean_weight(self):
+        weight = self.cleaned_data.get('weight')
+        if weight is None:
+            return weight
+        return round(weight, 2)
+
     def clean(self):
         cleaned_data = super().clean()
         session = cleaned_data.get('session')
         start_datetime = cleaned_data.get('start_datetime')
         length_minutes = cleaned_data.get('length_minutes')
+        min_players = cleaned_data.get('min_players')
         max_players = cleaned_data.get('max_players')
+        best_players = cleaned_data.get('best_players')
         threshold = cleaned_data.get('reservation_threshold')
 
-        if max_players and threshold and threshold > max_players:
+        if min_players and max_players and min_players > max_players:
+            self.add_error(
+                'min_players',
+                'Minimalna liczba graczy nie może przekraczać maksymalnej.',
+            )
+
+        if threshold is None and best_players and max_players:
+            threshold = min(best_players, max_players)
+            cleaned_data['reservation_threshold'] = threshold
+
+        if threshold is None:
+            self.add_error(
+                'reservation_threshold',
+                'Podaj próg rezerwacji. BGG nie udostępniło rekomendacji Best.',
+            )
+        elif max_players and threshold > max_players:
             self.add_error(
                 'reservation_threshold',
                 'Próg rezerwacji nie może przekraczać maksymalnej liczby graczy.',
