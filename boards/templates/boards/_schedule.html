@@ -1,0 +1,26 @@
+{% if schedule %}
+  <ul class="timeline timeline-vertical timeline-snap-icon max-md:timeline-compact board-schedule">
+    {% for slot in schedule %}
+      {% cycle 'bg-primary' 'bg-accent' 'bg-success' 'bg-secondary' as slot_color silent %}
+      <li>
+        <hr class="{{ slot_color }}">
+        <div class="timeline-middle">
+          <span class="block h-4 w-4 rounded-full ring-4 ring-base-100 {{ slot_color }}"></span>
+        </div>
+        <div class="timeline-start mb-8 md:text-end">
+          <time class="font-display text-2xl font-bold tabular-nums">{{ slot.time|time:"H:i" }}</time>
+        </div>
+        <div class="timeline-end mb-8 w-full">
+          <div class="grid gap-4 sm:grid-cols-[repeat(auto-fit,minmax(16rem,1fr))]">
+            {% for game in slot.games %}
+              {% include 'boards/_game_card.html' with game=game next=request.get_full_path my_player_ids=my_player_ids %}
+            {% endfor %}
+          </div>
+        </div>
+        <hr class="{{ slot_color }}">
+      </li>
+    {% endfor %}
+  </ul>
+{% else %}
+  <div role="alert" class="alert alert-info">Brak stołów w tej sekcji.</div>
+{% endif %}

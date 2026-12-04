@@ -1,0 +1,110 @@
+{% extends 'boards/base.html' %}
+
+{% block title %}{{ event.name }} · Przystań na planszówkę{% endblock %}
+
+{% block content %}
+  <div class="mb-6 flex flex-wrap items-center justify-between gap-3">
+    <div class="breadcrumbs text-sm">
+      <ul>
+        <li><a href="{% url 'boards:index' %}">Wydarzenia</a></li>
+        <li>{{ event.name }}</li>
+      </ul>
+    </div>
+    {% if event.is_archived %}<span class="badge badge-ghost">archiwum</span>{% endif %}
+  </div>
+
+  <div class="grid gap-8 lg:grid-cols-[18rem_minmax(0,1fr)] lg:items-start">
+    <aside class="space-y-5 lg:sticky lg:top-24">
+      <div class="card bg-neutral text-neutral-content shadow-lg">
+        <div class="card-body gap-2">
+          <p class="text-xs font-bold uppercase tracking-[0.2em] text-accent">Wydarzenie</p>
+          <h1 class="font-display text-2xl font-bold leading-tight">{{ event.name }}</h1>
+          {% if event.date_label %}
+            <p class="text-sm text-neutral-content/70">{{ event.date_label }}</p>
+          {% endif %}
+        </div>
+      </div>
+
+      {% if days %}
+        <div class="card border border-base-300 bg-base-100 shadow-sm">
+          <div class="card-body gap-3 p-4">
+            <h2 class="text-xs font-bold uppercase tracking-[0.18em] text-base-content/60">Wybierz dzień</h2>
+            <nav class="flex flex-col gap-1.5" aria-label="Wybierz dzień">
+              {% for day in days %}
+                <a href="{% url 'boards:board_day' event.pk day.day_index %}"
+                   class="flex items-center gap-3 rounded-field px-3 py-2 transition {% if current_day.pk == day.pk %}bg-accent text-accent-content shadow-sm{% else %}hover:bg-base-200{% endif %}">
+                  <span class="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-current/30 font-display text-sm font-bold">{{ day.day_index }}</span>
+                  <span class="flex min-w-0 flex-col leading-tight">
+                    <span class="truncate font-semibold">{{ day.label }}</span>
+                    <span class="text-xs opacity-70">{{ day.start_time|time:"H:i" }}–{{ day.end_time|time:"H:i" }}</span>
+                  </span>
+                </a>
+              {% endfor %}
+            </nav>
+          </div>
+        </div>
+      {% endif %}
+
+      {% if tables %}
+        <div class="card border border-base-300 bg-base-100 shadow-sm">
+          <div class="card-body gap-3 p-4">
+            <h2 class="text-xs font-bold uppercase tracking-[0.18em] text-base-content/60">Stoły tego dnia</h2>
+            <ul class="space-y-1.5">
+              {% for table in tables %}
+                <li class="flex items-center gap-2 text-sm text-base-content/80">
+                  <span class="inline-block h-2.5 w-2.5 shrink-0 rounded-full {% cycle 'bg-primary' 'bg-accent' 'bg-success' 'bg-secondary' 'bg-error' %}"></span>
+                  <span class="min-w-0 flex-1 truncate">{{ table.label }}</span>
+                  {% if table.is_spontaneous %}<span class="badge badge-accent badge-sm">spontaniczny</span>{% endif %}
+                </li>
+              {% endfor %}
+            </ul>
+          </div>
+        </div>
+      {% endif %}
+    </aside>
+
+    <section>
+      {% if days %}
+        <header class="mb-6 flex flex-wrap items-end justify-between gap-3 border-b-2 border-primary/30 pb-3">
+          <div>
+            <p class="text-xs font-bold uppercase tracking-[0.2em] text-primary">Rozkład dnia</p>
+            <h2 class="font-display text-3xl font-bold leading-tight">{{ current_day.label }}</h2>
+          </div>
+          <div class="flex items-center gap-3">
+            {% if current_day.day_date %}
+              <time class="text-sm text-base-content/60">{{ current_day.day_date|date:"j E Y" }}</time>
+            {% endif %}
+            <a class="btn btn-primary btn-sm" href="{% url 'boards:create_table' event.pk current_day.day_index %}">Załóż stolik</a>
+          </div>
+        </header>
+
+        <section class="mb-8">
+          <div class="mb-3 flex flex-wrap items-center gap-2">
+            <h3 class="font-display text-2xl font-bold">Zarezerwowane</h3>
+            <span class="badge badge-success badge-sm">na szczycie listy</span>
+          </div>
+          {% include 'boards/_schedule.html' with schedule=reserved_schedule %}
+          {% if spontaneous_schedule %}
+            <div class="mt-6">
+              <div class="mb-3 flex flex-wrap items-center gap-2 border-t border-base-300 pt-4">
+                <h4 class="font-display text-xl font-bold">Spontaniczne</h4>
+                <span class="badge badge-accent badge-sm">bez zapisów</span>
+              </div>
+              {% include 'boards/_schedule.html' with schedule=spontaneous_schedule %}
+            </div>
+          {% endif %}
+        </section>
+
+        <section>
+          <div class="mb-3 flex flex-wrap items-center gap-2 border-t border-base-300 pt-4">
+            <h3 class="font-display text-2xl font-bold">Wirtualne</h3>
+            <span class="badge badge-ghost badge-sm">szukają graczy</span>
+          </div>
+          {% include 'boards/_schedule.html' with schedule=virtual_schedule %}
+        </section>
+      {% else %}
+        <div role="alert" class="alert alert-info">To wydarzenie nie ma jeszcze dni. Dodaj je w panelu organizatora.</div>
+      {% endif %}
+    </section>
+  </div>
+{% endblock %}

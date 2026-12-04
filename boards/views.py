@@ -1,0 +1,172 @@
+from itertools import groupby
+
+from django.contrib import messages
+from django.db import transaction
+from django.db.models import Count, Q
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.http import require_POST
+
+from .forms import CreateTableForm, JoinForm
+from .models import Event, EventDay, Game, GameTable, Player, ensure_spontaneous_tables, next_table_number
+
+
+def _safe_next(request, fallback):
+    candidate = request.POST.get('next', '')
+    if candidate and url_has_allowed_host_and_scheme(
+        candidate,
+        allowed_hosts={request.get_host()},
+        require_https=request.is_secure(),
+    ):
+        return candidate
+    return fallback
+
+
+def _build_schedule(games):
+    schedule = []
+    for start_time, group in groupby(games, key=lambda game: game.start_time):
+        schedule.append({'time': start_time, 'games': list(group)})
+    return schedule
+
+
+def index(request):
+    events = (
+        Event.objects.annotate(game_count=Count('tables__games'))
+        .prefetch_related('days')
+        .order_by('is_archived', '-created_at')
+    )
+    return render(request, 'boards/event_list.html', {'events': events})
+
+
+def board(request, event_id, day_index=None):
+    event = get_object_or_404(Event, pk=event_id)
+    days = list(event.days.all())
+    current_day = None
+    tables = []
+    reserved_schedule = []
+    spontaneous_schedule = []
+    virtual_schedule = []
+    if days:
+        current_day = days[0]
+        if day_index is not None:
+            current_day = next((day for day in days if day.day_index == day_index), days[0])
+        ensure_spontaneous_tables(current_day)
+        tables = list(current_day.tables.all())
+        games = list(
+            Game.objects.filter(table__day=current_day)
+            .select_related('table')
+            .prefetch_related('players')
+            .annotate(active_count_annotated=Count('players', filter=Q(players__is_reserve=False)))
+            .order_by('start_time', 'table__table_number', 'pk')
+        )
+        spontaneous_games = [game for game in games if game.is_spontaneous]
+        reserved_games = [game for game in games if not game.is_spontaneous and game.is_reserved]
+        virtual_games = [game for game in games if not game.is_spontaneous and not game.is_reserved]
+        reserved_schedule = _build_schedule(reserved_games)
+        spontaneous_schedule = _build_schedule(spontaneous_games)
+        virtual_schedule = _build_schedule(virtual_games)
+    return render(request, 'boards/board.html', {
+        'event': event,
+        'days': days,
+        'current_day': current_day,
+        'tables': tables,
+        'reserved_schedule': reserved_schedule,
+        'spontaneous_schedule': spontaneous_schedule,
+        'virtual_schedule': virtual_schedule,
+        'join_form': JoinForm(),
+        'my_player_ids': set(request.session.get('player_ids', [])),
+    })
+
+
+def create_table(request, event_id, day_index):
+    event = get_object_or_404(Event, pk=event_id)
+    day = get_object_or_404(EventDay, event=event, day_index=day_index)
+    if request.method == 'POST':
+        form = CreateTableForm(request.POST)
+        if form.is_valid():
+            data = form.cleaned_data
+            with transaction.atomic():
+                table = GameTable.objects.create(
+                    event=event,
+                    day=day,
+                    table_number=next_table_number(day),
+                    host_name=data['host_name'],
+                )
+                game = Game.objects.create(
+                    table=table,
+                    name=data['name'],
+                    start_time=data['start_time'],
+                    length_minutes=data['length_minutes'],
+                    weight=data['weight'],
+                    max_players=data['max_players'],
+                    reservation_threshold=data['reservation_threshold'],
+                    brings_name=data['host_name'],
+                    comment=data['comment'],
+                    link=data['link'],
+                )
+                if data.get('auto_join'):
+                    game.add_player(data['host_name'])
+            messages.success(request, f'Stolik „{data["name"]}” został utworzony.')
+            return redirect('boards:board_day', event.pk, day.day_index)
+    else:
+        form = CreateTableForm(initial={'start_time': day.start_time})
+    return render(request, 'boards/create_table.html', {
+        'event': event,
+        'day': day,
+        'form': form,
+    })
+
+
+def game_detail(request, game_id):
+    game = get_object_or_404(
+        Game.objects.select_related('table__day__event').prefetch_related('players'),
+        pk=game_id,
+    )
+    return render(request, 'boards/game_detail.html', {
+        'game': game,
+        'event': game.table.day.event,
+        'join_form': JoinForm(),
+        'my_player_ids': set(request.session.get('player_ids', [])),
+    })
+
+
+@require_POST
+def join(request, game_id):
+    game = get_object_or_404(Game.objects.select_related('table'), pk=game_id)
+    fallback = game.get_absolute_url()
+    next_url = _safe_next(request, fallback)
+    if game.table.is_spontaneous:
+        messages.error(request, 'Ten stolik jest przeznaczony na granie spontaniczne — nie ma zapisów.')
+        return redirect(next_url)
+    form = JoinForm(request.POST)
+    if form.is_valid():
+        player = game.add_player(form.cleaned_data['name'], form.cleaned_data['email'])
+        player_ids = request.session.get('player_ids', [])
+        if player.pk not in player_ids:
+            player_ids.append(player.pk)
+        request.session['player_ids'] = player_ids
+        if player.is_reserve:
+            messages.info(request, f'{player.name} trafia na listę rezerwową gry {game.name}.')
+        else:
+            messages.success(request, f'{player.name} zapisany na grę {game.name}.')
+    else:
+        messages.error(request, 'Podaj imię, żeby się zapisać.')
+    return redirect(next_url)
+
+
+@require_POST
+def leave(request, player_id):
+    player = get_object_or_404(Player.objects.select_related('game'), pk=player_id)
+    game = player.game
+    next_url = _safe_next(request, game.get_absolute_url())
+    player_ids = request.session.get('player_ids', [])
+    if player.pk not in player_ids:
+        messages.error(request, 'Możesz anulować tylko własny zapis.')
+        return redirect(next_url)
+    name = player.name
+    player_pk = player.pk
+    game.remove_player(player)
+    player_ids.remove(player_pk)
+    request.session['player_ids'] = player_ids
+    messages.success(request, f'Zapis {name} został anulowany.')
+    return redirect(next_url)

@@ -1,0 +1,65 @@
+{% extends 'boards/base.html' %}
+
+{% block title %}Załóż stolik · {{ event.name }}{% endblock %}
+
+{% block content %}
+  <div class="breadcrumbs mb-5 text-sm">
+    <ul>
+      <li><a href="{% url 'boards:index' %}">Wydarzenia</a></li>
+      <li><a href="{% url 'boards:board_day' event.pk day.day_index %}">{{ event.name }}</a></li>
+      <li>Załóż stolik</li>
+    </ul>
+  </div>
+
+  <div class="mx-auto max-w-xl">
+    <header class="mb-6">
+      <p class="text-xs font-bold uppercase tracking-[0.2em] text-primary">{{ day.label }}</p>
+      <h1 class="mt-1 font-display text-3xl font-bold">Załóż stolik z grą</h1>
+      <p class="mt-2 text-base-content/70">
+        Pojawiasz się ze swoją grą i szukasz chętnych? Utwórz stolik wirtualny. Gdy zbierze się wymagana liczba osób,
+        stolik automatycznie zmieni się na zarezerwowany.
+      </p>
+    </header>
+
+    <form method="post" class="card border border-base-300 bg-base-100 shadow-sm">
+      <div class="card-body gap-5 p-5 sm:p-7">
+        {% csrf_token %}
+        {% if form.non_field_errors %}
+          <div role="alert" class="alert alert-error">{{ form.non_field_errors }}</div>
+        {% endif %}
+
+        {% for field in form %}
+          {% if field.name == 'auto_join' %}
+            <div class="flex items-center gap-3 rounded-box border border-base-300 bg-base-200/60 p-4">
+              {{ field }}
+              <div>
+                <label class="font-semibold" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {% if field.errors %}
+                  <p class="text-xs text-error">{{ field.errors|striptags }}</p>
+                {% endif %}
+              </div>
+            </div>
+          {% else %}
+            <div class="space-y-1">
+              <label class="label" for="{{ field.id_for_label }}">
+                <span class="font-semibold">{{ field.label }}</span>
+              </label>
+              {{ field }}
+              {% if field.help_text %}
+                <p class="text-xs text-base-content/60">{{ field.help_text }}</p>
+              {% endif %}
+              {% if field.errors %}
+                <p class="text-xs text-error">{{ field.errors|striptags }}</p>
+              {% endif %}
+            </div>
+          {% endif %}
+        {% endfor %}
+
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-4">
+          <a class="btn btn-ghost btn-sm" href="{% url 'boards:board_day' event.pk day.day_index %}">Anuluj</a>
+          <button class="btn btn-primary" type="submit">Utwórz stolik</button>
+        </div>
+      </div>
+    </form>
+  </div>
+{% endblock %}

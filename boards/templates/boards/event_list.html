@@ -1,0 +1,77 @@
+{% extends 'boards/base.html' %}
+{% load static %}
+
+{% block title %}Wydarzenia · Przystań na planszówkę{% endblock %}
+
+{% block content %}
+  <section class="relative overflow-hidden rounded-box bg-neutral text-neutral-content shadow-xl">
+    <div class="hero-glow absolute inset-0 opacity-70" aria-hidden="true"></div>
+    <div class="brand-stripe absolute inset-x-0 bottom-0 h-2" aria-hidden="true"></div>
+    <div class="relative grid gap-8 p-6 sm:p-10 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
+      <div>
+        <span class="badge badge-accent badge-lg font-semibold">Wydarzenia klubu</span>
+        <h1 class="mt-4 font-display text-4xl font-bold leading-none sm:text-5xl">Co gramy?</h1>
+        <p class="mt-4 max-w-xl text-base text-neutral-content/80">
+          Wejdź w wydarzenie, żeby zobaczyć stoły, gry i wolne miejsca. Zapisy zajmują chwilę — bez konta i bez arkusza.
+        </p>
+        <div class="mt-6 flex flex-wrap gap-2">
+          <span class="badge badge-lg badge-primary">Planszówki</span>
+          <span class="badge badge-lg badge-secondary">Pruszków</span>
+          <span class="badge badge-lg badge-accent">od 2022</span>
+        </div>
+      </div>
+      <div class="hidden justify-self-end rounded-full bg-base-100 p-4 shadow-2xl lg:block">
+        <img class="h-44 w-44 object-contain" src="{% static 'boards/logo_bez_tla.png' %}" alt="">
+      </div>
+    </div>
+  </section>
+
+  <section class="mt-10">
+    <div class="mb-5 flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <p class="text-xs font-bold uppercase tracking-[0.2em] text-primary">Terminarz</p>
+        <h2 class="font-display text-2xl font-bold sm:text-3xl">Najbliższe wydarzenia</h2>
+      </div>
+      <span class="badge badge-ghost">{{ events|length }} wydarzeń</span>
+    </div>
+
+    {% if events %}
+      <div class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        {% for event in events %}
+          <a class="card group border border-base-300 border-t-4 bg-base-100 shadow-sm transition duration-200 hover:-translate-y-1 hover:shadow-xl {% cycle 'border-t-primary' 'border-t-accent' 'border-t-success' 'border-t-secondary' %} {% if event.is_archived %}opacity-70{% endif %}" href="{{ event.get_absolute_url }}">
+            <div class="card-body gap-3">
+              <div class="flex items-center justify-between gap-2">
+                {% if event.is_archived %}
+                  <span class="badge badge-ghost">archiwum</span>
+                {% else %}
+                  <span class="badge badge-success gap-1.5">
+                    <span class="inline-block h-1.5 w-1.5 rounded-full bg-current"></span>
+                    aktualne
+                  </span>
+                {% endif %}
+                <span class="text-xs text-base-content/60">{{ event.game_count }} gier</span>
+              </div>
+              <h3 class="card-title font-display text-xl leading-snug">{{ event.name }}</h3>
+              {% if event.date_label %}
+                <p class="text-sm text-base-content/70">{{ event.date_label }}</p>
+              {% endif %}
+              <div class="mt-2 flex items-center justify-between">
+                <span class="text-sm font-semibold text-primary">Zobacz rozkład</span>
+                <span class="grid h-8 w-8 place-items-center rounded-full bg-primary/10 text-primary transition group-hover:bg-primary group-hover:text-primary-content" aria-hidden="true">→</span>
+              </div>
+            </div>
+          </a>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="card border border-dashed border-base-300 bg-base-100">
+        <div class="card-body items-center py-14 text-center">
+          <span class="badge badge-accent badge-lg">Jeszcze pusto</span>
+          <h2 class="card-title font-display text-2xl">Nie ma jeszcze żadnego wydarzenia</h2>
+          <p class="max-w-lg text-base-content/70">Wejdź do panelu organizatora, dodaj wydarzenie, dni i stoły, a potem gry.</p>
+          <a class="btn btn-primary mt-2" href="/admin/">Otwórz panel organizatora</a>
+        </div>
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}

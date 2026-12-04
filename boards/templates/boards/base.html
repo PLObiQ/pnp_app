@@ -1,0 +1,65 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="pl" data-theme="przystan">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Przystań na planszówkę{% endblock %}</title>
+  <meta name="description" content="Przystań na planszówkę — klub gier planszowych w Pruszkowie. Sprawdź wydarzenia, stoły i wolne miejsca.">
+  <meta name="theme-color" content="#0c4a00">
+  <link rel="icon" type="image/png" href="{% static 'boards/logo_biale_tlo.png' %}">
+  <link rel="apple-touch-icon" href="{% static 'boards/logo_biale_tlo.png' %}">
+  <meta property="og:image" content="{% static 'boards/logo_biale_tlo.png' %}">
+  <link rel="stylesheet" href="{% static 'boards/tailwind.css' %}?v=1">
+</head>
+<body class="flex min-h-screen flex-col bg-base-100 text-base-content antialiased">
+  <div class="brand-stripe h-1.5 w-full shrink-0" aria-hidden="true"></div>
+
+  <header class="sticky top-0 z-40 border-b border-base-300 bg-base-100/90 backdrop-blur">
+    <div class="navbar mx-auto min-h-0 w-full max-w-6xl gap-2 px-4 py-3 sm:px-6 lg:px-8">
+      <div class="navbar-start w-auto flex-1">
+        <a class="flex items-center gap-3 rounded-box p-1 pr-2 transition hover:bg-base-200" href="{% url 'boards:index' %}">
+          <img class="h-12 w-12 shrink-0 object-contain sm:h-14 sm:w-14" src="{% static 'boards/logo_bez_tla.png' %}" alt="Logo Przystań na planszówkę">
+          <span class="flex flex-col leading-tight">
+            <span class="font-display text-lg font-bold sm:text-xl">Przystań na planszówkę</span>
+            <span class="hidden text-[0.65rem] uppercase tracking-[0.18em] text-base-content/60 sm:block">klub gier planszowych · Pruszków</span>
+          </span>
+        </a>
+      </div>
+      <div class="navbar-end w-auto gap-1 sm:gap-2">
+        <a class="btn btn-ghost btn-sm" href="{% url 'boards:index' %}">Wydarzenia</a>
+        <a class="btn btn-neutral btn-sm" href="/admin/">Panel organizatora</a>
+      </div>
+    </div>
+  </header>
+
+  {% if messages %}
+    <div class="mx-auto w-full max-w-6xl px-4 pt-4 sm:px-6 lg:px-8">
+      <div class="space-y-2">
+        {% for message in messages %}
+          <div role="alert" class="alert {% if message.tags == 'success' %}alert-success{% elif message.tags == 'error' %}alert-error{% elif message.tags == 'info' %}alert-info{% else %}alert-warning{% endif %}">
+            <span>{{ message }}</span>
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+  {% endif %}
+
+  <main class="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="border-t border-neutral/20 bg-neutral text-neutral-content">
+    <div class="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-6 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
+      <div class="flex items-center gap-3">
+        <img class="h-10 w-10 rounded-full bg-white object-contain" src="{% static 'boards/logo_biale_tlo.png' %}" alt="">
+        <div>
+          <p class="font-display text-base font-bold">Przystań na planszówkę</p>
+          <p class="text-xs text-neutral-content/70">Klub gier planszowych w Pruszkowie · od 2022</p>
+        </div>
+      </div>
+      <p class="text-xs text-neutral-content/60">Wydarzenia, stoły i zapisy w jednym miejscu.</p>
+    </div>
+  </footer>
+</body>
+</html>

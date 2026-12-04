@@ -1,0 +1,13 @@
+{
+  "name": "przystan-na-planszowke",
+  "private": true,
+  "scripts": {
+    "build": "tailwindcss -i ./assets/tailwind.css -o ./boards/static/boards/tailwind.css --minify",
+    "watch": "tailwindcss -i ./assets/tailwind.css -o ./boards/static/boards/tailwind.css --watch"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.3.5",
+    "daisyui": "^5.8.2",
+    "tailwindcss": "^4.3.5"
+  }
+}

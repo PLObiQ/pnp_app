@@ -1,0 +1,111 @@
+@import "tailwindcss";
+
+@source "../boards/templates/**/*.html";
+@source "../boards/*.py";
+
+@plugin "daisyui" {
+  themes: false;
+}
+
+@plugin "daisyui/theme" {
+  name: "przystan";
+  default: true;
+  prefersdark: false;
+  color-scheme: light;
+  themecontroller: false;
+
+  --color-base-100: #fffdf7;
+  --color-base-200: #fff4df;
+  --color-base-300: #f6e7c9;
+  --color-base-content: #14330a;
+
+  --color-primary: #fc571f;
+  --color-primary-content: #fffdf7;
+
+  --color-secondary: #005155;
+  --color-secondary-content: #f2fbf9;
+
+  --color-accent: #fea800;
+  --color-accent-content: #0c4a00;
+
+  --color-neutral: #0c4a00;
+  --color-neutral-content: #fff6e6;
+
+  --color-info: #0c716c;
+  --color-info-content: #f2fbf9;
+
+  --color-success: #478e00;
+  --color-success-content: #f7ffe9;
+
+  --color-warning: #fea800;
+  --color-warning-content: #0c4a00;
+
+  --color-error: #fb3900;
+  --color-error-content: #fff5f0;
+
+  --radius-selector: 0.75rem;
+  --radius-field: 0.75rem;
+  --radius-box: 1.25rem;
+
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 1;
+  --noise: 0;
+}
+
+@theme {
+  --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+
+  --color-base-100: #fffdf7;
+  --color-base-200: #fff4df;
+  --color-base-300: #f6e7c9;
+  --color-base-content: #14330a;
+
+  --color-primary: #fc571f;
+  --color-primary-content: #fffdf7;
+  --color-secondary: #005155;
+  --color-secondary-content: #f2fbf9;
+  --color-accent: #fea800;
+  --color-accent-content: #0c4a00;
+  --color-neutral: #0c4a00;
+  --color-neutral-content: #fff6e6;
+  --color-info: #0c716c;
+  --color-info-content: #f2fbf9;
+  --color-success: #478e00;
+  --color-success-content: #f7ffe9;
+  --color-warning: #fea800;
+  --color-warning-content: #0c4a00;
+  --color-error: #fb3900;
+  --color-error-content: #fff5f0;
+}
+
+.brand-stripe {
+  background-image: linear-gradient(
+    90deg,
+    #fb0e06 0%,
+    #fb3900 12%,
+    #fc571f 34%,
+    #fea800 58%,
+    #478e00 74%,
+    #0c4a00 88%,
+    #005155 100%
+  );
+}
+
+.paper-dots {
+  background-image: radial-gradient(rgba(12, 74, 0, 0.08) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+.hero-glow {
+  background-image:
+    radial-gradient(ellipse 60% 70% at 0% 0%, rgba(254, 168, 0, 0.25), transparent 60%),
+    radial-gradient(ellipse 50% 60% at 100% 100%, rgba(71, 142, 0, 0.35), transparent 60%);
+}
+
+@media (min-width: 48rem) {
+  .board-schedule > li {
+    --timeline-col-start: 5.5rem;
+  }
+}

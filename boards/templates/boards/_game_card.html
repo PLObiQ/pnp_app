@@ -1,0 +1,102 @@
+<article class="card h-full border border-base-300 border-t-4 border-t-primary bg-base-100 shadow-sm transition hover:shadow-md [&:nth-child(3n+2)]:border-t-accent [&:nth-child(3n+3)]:border-t-success">
+  <div class="card-body gap-3 p-4">
+    <div class="flex flex-wrap items-center gap-1.5">
+      <span class="badge badge-sm {% if game.is_spontaneous %}badge-accent{% elif game.is_reserved %}badge-success{% else %}badge-ghost{% endif %}">{{ game.status_label }}</span>
+      <span class="badge badge-secondary badge-sm">Stół {{ game.table.table_number }}</span>
+      <span class="badge badge-ghost badge-sm">{{ game.length_minutes }} min</span>
+      <span class="badge badge-ghost badge-sm">poziom {{ game.weight|floatformat:1 }}</span>
+      {% if not game.is_spontaneous %}
+        {% if game.reservation_threshold %}
+          <span class="badge badge-outline badge-sm">próg {{ game.reservation_threshold }}</span>
+        {% endif %}
+        <span class="badge badge-sm ml-auto {% if game.is_full %}badge-error{% else %}badge-secondary{% endif %}">{{ game.seats_taken }}/{{ game.max_players }} zapisanych</span>
+      {% endif %}
+    </div>
+
+    <h3 class="card-title font-display text-lg leading-snug">
+      <a class="link link-hover" href="{{ game.get_absolute_url }}">{{ game.name }}</a>
+    </h3>
+
+    {% if game.table.host_name %}
+      <p class="text-sm text-base-content/70">przynosi <span class="font-semibold text-base-content">{{ game.table.host_name }}</span></p>
+    {% elif game.brings_name %}
+      <p class="text-sm text-base-content/70">przynosi <span class="font-semibold text-base-content">{{ game.brings_name }}</span></p>
+    {% endif %}
+    {% if game.comment %}
+      <p class="whitespace-pre-line text-sm text-base-content/70">{{ game.comment }}</p>
+    {% endif %}
+
+    {% if game.is_spontaneous %}
+      <div class="rounded-box border border-base-300 bg-base-200/60 p-4 text-sm text-base-content/80">
+        Stół na granie spontaniczne. Przyjdź i zagraj — bez wcześniejszych zapisów.
+      </div>
+    {% else %}
+      {% if game.reservation_threshold %}
+        <div class="rounded-box bg-base-200/60 p-2 text-sm">
+          {% if game.is_reserved %}
+            <span class="font-semibold">Próg rezerwacji stolika {{ game.reservation_threshold }} os. osiągnięty</span>
+            <span class="text-base-content/70">({{ game.seats_taken }}/{{ game.reservation_threshold }})</span>
+          {% else %}
+            <span class="font-semibold">Próg rezerwacji stolika: {{ game.reservation_threshold }} os. ({{ game.seats_taken }}/{{ game.reservation_threshold }})</span>
+            <span class="text-base-content/70">— brakuje {{ game.players_to_reservation }} os.</span>
+          {% endif %}
+        </div>
+      {% endif %}
+
+      <div class="flex flex-wrap gap-1.5">
+        {% for player in game.active_players %}
+          <span class="badge badge-lg gap-1 {% if player.pk in my_player_ids %}badge-success{% else %}badge-outline{% endif %}">
+            {{ player.name }}
+            {% if player.pk in my_player_ids %}
+              <form method="post" action="{% url 'boards:leave' player.pk %}" class="inline-flex">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ next }}">
+                <button type="submit" class="inline-flex h-4 w-4 items-center justify-center rounded-full opacity-60 transition hover:bg-error hover:text-error-content hover:opacity-100" title="Anuluj zapis" aria-label="Anuluj zapis">×</button>
+              </form>
+            {% endif %}
+          </span>
+        {% endfor %}
+        {% for _ in game.free_seats_range %}
+          <span class="badge badge-lg badge-dash border-base-300 text-base-content/40">wolne</span>
+        {% endfor %}
+      </div>
+
+      {% if game.reserve_players %}
+        <div class="rounded-box bg-base-200/60 p-2">
+          <p class="mb-1.5 text-[0.65rem] font-bold uppercase tracking-[0.16em] text-error">Rezerwa</p>
+          <div class="flex flex-wrap gap-1.5">
+            {% for player in game.reserve_players %}
+              <span class="badge badge-outline badge-sm gap-1">
+                {{ player.name }}
+                {% if player.pk in my_player_ids %}
+                  <form method="post" action="{% url 'boards:leave' player.pk %}" class="inline-flex">
+                    {% csrf_token %}
+                    <input type="hidden" name="next" value="{{ next }}">
+                    <button type="submit" class="inline-flex h-3.5 w-3.5 items-center justify-center rounded-full opacity-60 transition hover:bg-error hover:text-error-content hover:opacity-100" title="Anuluj zapis" aria-label="Anuluj zapis">×</button>
+                  </form>
+                {% endif %}
+              </span>
+            {% endfor %}
+          </div>
+        </div>
+      {% endif %}
+
+      <div class="mt-auto pt-1">
+        <details class="collapse collapse-arrow border border-base-300 bg-base-200/40">
+          <summary class="collapse-title min-h-0 py-2.5 text-sm font-semibold text-primary">
+            {% if game.is_full %}Dołącz do rezerwy{% else %}Zapisz się{% endif %}
+          </summary>
+          <div class="collapse-content">
+            <form method="post" action="{% url 'boards:join' game.pk %}" class="space-y-2">
+              {% csrf_token %}
+              <input type="hidden" name="next" value="{{ next }}">
+              <input class="input input-sm w-full" type="text" name="name" placeholder="Twoje imię" required maxlength="120">
+              <input class="input input-sm w-full" type="email" name="email" placeholder="E-mail (opcjonalnie)">
+              <button class="btn btn-primary btn-sm w-full" type="submit">Potwierdź zapis</button>
+            </form>
+          </div>
+        </details>
+      </div>
+    {% endif %}
+  </div>
+</article>
