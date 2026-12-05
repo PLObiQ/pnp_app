@@ -2,7 +2,14 @@ from datetime import timedelta
 
 from django import forms
 
-from .models import EventSession
+from .models import (
+    GAME_COMMENT_MAX_LENGTH,
+    GAME_MAX_LENGTH_MINUTES,
+    GAME_MAX_PLAYERS,
+    GAME_MIN_LENGTH_MINUTES,
+    GAME_MIN_PLAYERS,
+    EventSession,
+)
 from .services.bgg import sanitize_bgg_image_url
 
 
@@ -23,8 +30,8 @@ class CreateTableForm(forms.Form):
     )
     host_name = forms.CharField(
         max_length=120,
-        label='Imię osoby przynoszącej grę',
-        widget=forms.TextInput(attrs={'class': 'input w-full', 'placeholder': 'Twoje imię'}),
+        label='Imię lub nick osoby przynoszącej grę',
+        widget=forms.TextInput(attrs={'class': 'input w-full', 'placeholder': 'Twoje imię lub nick'}),
     )
     auto_join = forms.BooleanField(
         required=False,
@@ -45,7 +52,8 @@ class CreateTableForm(forms.Form):
         ),
     )
     length_minutes = forms.IntegerField(
-        min_value=15,
+        min_value=GAME_MIN_LENGTH_MINUTES,
+        max_value=GAME_MAX_LENGTH_MINUTES,
         initial=60,
         label='Czas trwania (min)',
         widget=forms.NumberInput(attrs={'class': 'input w-full'}),
@@ -59,26 +67,30 @@ class CreateTableForm(forms.Form):
     )
     min_players = forms.IntegerField(
         required=False,
-        min_value=1,
+        min_value=GAME_MIN_PLAYERS,
+        max_value=GAME_MAX_PLAYERS,
         label='Minimalna liczba graczy',
         help_text='Dane z BGG są opcjonalne i można je zmienić ręcznie.',
         widget=forms.NumberInput(attrs={'class': 'input w-full'}),
     )
     max_players = forms.IntegerField(
-        min_value=1,
+        min_value=GAME_MIN_PLAYERS,
+        max_value=GAME_MAX_PLAYERS,
         initial=4,
         label='Maksymalna liczba graczy',
         widget=forms.NumberInput(attrs={'class': 'input w-full'}),
     )
     best_players = forms.IntegerField(
         required=False,
-        min_value=1,
+        min_value=GAME_MIN_PLAYERS,
+        max_value=GAME_MAX_PLAYERS,
         label='Najlepsza liczba graczy',
         help_text='Rekomendacja BGG; nie musi być równa maksymalnej liczbie graczy.',
         widget=forms.NumberInput(attrs={'class': 'input w-full'}),
     )
     reservation_threshold = forms.IntegerField(
-        min_value=1,
+        min_value=GAME_MIN_PLAYERS,
+        max_value=GAME_MAX_PLAYERS,
         required=False,
         label='Minimalna liczba zapisanych do rezerwacji',
         help_text='Po osiągnięciu tej liczby stolik staje się zarezerwowany.',
@@ -86,6 +98,7 @@ class CreateTableForm(forms.Form):
     )
     comment = forms.CharField(
         required=False,
+        max_length=GAME_COMMENT_MAX_LENGTH,
         label='Opis',
         widget=forms.Textarea(attrs={'class': 'textarea w-full', 'rows': 3, 'placeholder': 'Kilka słów o grze i zasadach'}),
     )
@@ -175,11 +188,12 @@ class CreateTableForm(forms.Form):
 class JoinForm(forms.Form):
     name = forms.CharField(
         max_length=120,
-        label='Imię',
-        widget=forms.TextInput(attrs={'class': 'input w-full', 'placeholder': 'Twoje imię'}),
+        label='Imię lub nick',
+        widget=forms.TextInput(attrs={'class': 'input w-full', 'placeholder': 'Twoje imię lub nick'}),
     )
     email = forms.EmailField(
         required=False,
-        label='E-mail (opcjonalnie)',
-        widget=forms.EmailInput(attrs={'placeholder': 'tylko dla organizatora'}),
+        label='E-mail',
+        help_text='Opcjonalnie. Adres widzi tylko organizator.',
+        widget=forms.EmailInput(attrs={'placeholder': 'Opcjonalnie'}),
     )

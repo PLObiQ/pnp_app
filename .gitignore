@@ -225,3 +225,9 @@ node_modules/
 .cache/
 
 /docs/plan_prompt/**
+
+# Local BGG demo data (generate with fetch_demo_bgg)
+boards/management/commands/seed_bgg_games.json
+
+# Local database backup
+db.sqlite3.bak

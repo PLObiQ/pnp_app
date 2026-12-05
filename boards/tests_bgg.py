@@ -1,10 +1,12 @@
+import pathlib
 from datetime import datetime
 from io import BytesIO
 from urllib.error import HTTPError, URLError
 from unittest.mock import patch
 
+from django.contrib.staticfiles import finders
 from django.core.cache import cache
-from django.test import Client, SimpleTestCase, TestCase
+from django.test import Client, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -515,6 +517,24 @@ class FetchBggEndpointTests(TestCase):
         self.assertEqual(second.status_code, 200)
         self.assertEqual(mock_fetch.call_count, 2)
 
+    @override_settings(TRUSTED_PROXY_IPS={'10.0.0.5'})
+    @patch('boards.views.fetch_game')
+    def test_rate_limit_uses_forwarded_client_address(self, mock_fetch):
+        mock_fetch.return_value = {'bgg_id': 459928, 'name': 'Gra'}
+        with patch('boards.views.BGG_RATE_LIMIT_MAX', 1):
+            first = self.client.post(
+                self.url, {'bgg_query': '459928'},
+                REMOTE_ADDR='10.0.0.5', HTTP_X_FORWARDED_FOR='203.0.113.1',
+            )
+            second = self.client.post(
+                self.url, {'bgg_query': '459928'},
+                REMOTE_ADDR='10.0.0.5', HTTP_X_FORWARDED_FOR='203.0.113.2',
+            )
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(mock_fetch.call_count, 2)
+
     @patch('boards.views.fetch_game')
     def test_cached_game_bypasses_rate_limit(self, mock_fetch):
         cached = {'bgg_id': 459928, 'name': 'Gra z cache'}
@@ -532,9 +552,10 @@ class FetchBggEndpointTests(TestCase):
 
 class CreateTableBggTests(TestCase):
     def setUp(self):
+        cache.clear()
         self.event = Event.objects.create(name='BGG')
-        self.start = timezone.make_aware(datetime(2026, 12, 5, 17, 0))
-        self.end = timezone.make_aware(datetime(2026, 12, 5, 23, 0))
+        self.start = timezone.make_aware(datetime(2030, 12, 5, 17, 0))
+        self.end = timezone.make_aware(datetime(2030, 12, 5, 23, 0))
         self.session = EventSession.objects.create(
             event=self.event,
             start_datetime=self.start,
@@ -543,7 +564,7 @@ class CreateTableBggTests(TestCase):
         GameTable.objects.create(
             event=self.event,
             session=self.session,
-            table_number=1,
+            table_number=3,
         )
         self.url = reverse(
             'boards:create_table',
@@ -653,8 +674,13 @@ class CreateTableBggTests(TestCase):
         self.assertContains(response, 'id_bgg_query')
         self.assertContains(response, 'id="bgg-fetch"')
         self.assertContains(response, 'powered_by_bgg.png')
-        self.assertContains(response, "setField('name', data.name)")
-        self.assertContains(response, "setField('bgg_thumbnail'")
+        self.assertContains(response, 'boards/create_table.js')
+
+        script_path = finders.find('boards/create_table.js')
+        self.assertIsNotNone(script_path)
+        script = pathlib.Path(script_path).read_text()
+        self.assertIn("setField('name', data.name)", script)
+        self.assertIn("setField('bgg_thumbnail'", script)
 
     def test_board_card_shows_thumbnail(self):
         self.client.post(self.url, self.payload())

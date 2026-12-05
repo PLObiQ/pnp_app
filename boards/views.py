@@ -1,9 +1,9 @@
 from itertools import groupby
 
 from django.contrib import messages
-from django.core.cache import cache
+from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Count, F, Min, Prefetch
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -12,29 +12,28 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from .forms import CreateTableForm, JoinForm
-from .models import Event, EventSession, Game, GameTable, Player, ensure_spontaneous_tables, next_table_number
+from .models import Event, EventSession, Game, GameTable, Player, next_table_number
 from .services.bgg import BggError, fetch_game, get_cached_game, parse_bgg_id
+from .services.rate_limit import rate_limit_exceeded
 
 BGG_RATE_LIMIT_MAX = 30
 BGG_RATE_LIMIT_WINDOW_SECONDS = 10 * 60
 BGG_RATE_LIMIT_KEY_PREFIX = 'bgg_rate_limit_'
-
-
-def _bgg_rate_limit_identifier(request):
-    if request.user.is_authenticated:
-        return f'user:{request.user.pk}'
-    return f'ip:{request.META.get("REMOTE_ADDR", "unknown")}'
+SIGNUP_RATE_LIMIT_MAX = 30
+SIGNUP_RATE_LIMIT_WINDOW_SECONDS = 10 * 60
+SIGNUP_RATE_LIMIT_KEY_PREFIX = 'signup_rate_limit_'
+TABLE_RATE_LIMIT_MAX = 10
+TABLE_RATE_LIMIT_WINDOW_SECONDS = 10 * 60
+TABLE_RATE_LIMIT_KEY_PREFIX = 'table_rate_limit_'
 
 
 def _bgg_rate_limit_exceeded(request):
-    key = f'{BGG_RATE_LIMIT_KEY_PREFIX}{_bgg_rate_limit_identifier(request)}'
-    try:
-        if cache.add(key, 1, BGG_RATE_LIMIT_WINDOW_SECONDS):
-            return False
-        count = cache.incr(key)
-    except Exception:
-        return False
-    return count > BGG_RATE_LIMIT_MAX
+    return rate_limit_exceeded(
+        request,
+        BGG_RATE_LIMIT_KEY_PREFIX,
+        BGG_RATE_LIMIT_MAX,
+        BGG_RATE_LIMIT_WINDOW_SECONDS,
+    )
 
 
 def _safe_next(request, fallback):
@@ -57,27 +56,48 @@ def _build_schedule(games):
 
 def index(request):
     events = (
-        Event.objects.annotate(game_count=Count('tables__games'))
+        Event.objects.annotate(
+            game_count=Count('tables__games', distinct=True),
+            first_session=Min('sessions__start_datetime'),
+        )
         .prefetch_related('sessions')
-        .order_by('is_archived', '-created_at')
+        .order_by(
+            'is_archived',
+            F('first_session').asc(nulls_last=True),
+            '-created_at',
+        )
     )
     return render(request, 'boards/event_list.html', {'events': events})
 
 
 def board(request, event_id):
-    event = get_object_or_404(Event, pk=event_id)
-    sessions = list(event.sessions.all().order_by('start_datetime', 'pk'))
+    game_queryset = (
+        Game.objects.select_related('table__session__event')
+        .prefetch_related('players')
+        .order_by('start_datetime', 'table__table_number', 'pk')
+    )
+    session_queryset = (
+        EventSession.objects.select_related('event')
+        .prefetch_related(
+            Prefetch('tables', queryset=GameTable.objects.order_by('table_number')),
+            Prefetch('tables__games', queryset=game_queryset),
+        )
+        .order_by('start_datetime', 'pk')
+    )
+    event = get_object_or_404(
+        Event.objects.prefetch_related(
+            Prefetch('sessions', queryset=session_queryset),
+        ),
+        pk=event_id,
+    )
+    sessions = list(event.sessions.all())
     session_blocks = []
     for session in sessions:
-        ensure_spontaneous_tables(session)
         tables = list(session.tables.all())
-        games = list(
-            Game.objects.filter(table__session=session)
-            .select_related('table')
-            .prefetch_related('players')
-            .annotate(active_count_annotated=Count('players', filter=Q(players__is_reserve=False)))
-            .order_by('start_datetime', 'table__table_number', 'pk')
-        )
+        games = [game for table in tables for game in table.games.all()]
+        games.sort(key=lambda game: (
+            game.start_datetime, game.table.table_number, game.pk,
+        ))
         spontaneous_games = [game for game in games if game.is_spontaneous]
         reserved_games = [game for game in games if not game.is_spontaneous and game.is_reserved]
         virtual_games = [game for game in games if not game.is_spontaneous and not game.is_reserved]
@@ -99,17 +119,33 @@ def board(request, event_id):
 
 def create_table(request, event_id, session_id):
     event = get_object_or_404(Event, pk=event_id)
-    session = get_object_or_404(EventSession, event=event, pk=session_id)
+    session = get_object_or_404(
+        EventSession.objects.select_related('event'), event=event, pk=session_id,
+    )
+    if session.is_closed:
+        messages.error(request, 'Zapisy na tę sesję są już zamknięte.')
+        return redirect(event.get_absolute_url())
     if request.method == 'POST':
+        if rate_limit_exceeded(
+            request,
+            TABLE_RATE_LIMIT_KEY_PREFIX,
+            TABLE_RATE_LIMIT_MAX,
+            TABLE_RATE_LIMIT_WINDOW_SECONDS,
+        ):
+            messages.error(request, 'Zbyt wiele nowych stolików. Spróbuj ponownie później.')
+            return redirect(event.get_absolute_url())
         form = CreateTableForm(request.POST, event=event)
         if form.is_valid():
             data = form.cleaned_data
             selected_session = data['session']
             with transaction.atomic():
+                locked_session = EventSession.objects.select_for_update().get(
+                    pk=selected_session.pk,
+                )
                 table = GameTable.objects.create(
                     event=event,
-                    session=selected_session,
-                    table_number=next_table_number(selected_session),
+                    session=locked_session,
+                    table_number=next_table_number(locked_session),
                     host_name=data['host_name'],
                 )
                 bgg_id = data.get('bgg_id')
@@ -182,15 +218,32 @@ def game_detail(request, game_id):
 
 @require_POST
 def join(request, game_id):
-    game = get_object_or_404(Game.objects.select_related('table'), pk=game_id)
+    game = get_object_or_404(
+        Game.objects.select_related('table__session__event'), pk=game_id,
+    )
     fallback = game.get_absolute_url()
     next_url = _safe_next(request, fallback)
     if game.table.is_spontaneous:
         messages.error(request, 'Ten stolik jest przeznaczony na granie spontaniczne — nie ma zapisów.')
         return redirect(next_url)
+    if game.is_closed:
+        messages.error(request, 'Zapisy na tę sesję są już zamknięte.')
+        return redirect(next_url)
+    if rate_limit_exceeded(
+        request,
+        SIGNUP_RATE_LIMIT_KEY_PREFIX,
+        SIGNUP_RATE_LIMIT_MAX,
+        SIGNUP_RATE_LIMIT_WINDOW_SECONDS,
+    ):
+        messages.error(request, 'Zbyt wiele zapisów. Spróbuj ponownie później.')
+        return redirect(next_url)
     form = JoinForm(request.POST)
     if form.is_valid():
-        player = game.add_player(form.cleaned_data['name'], form.cleaned_data['email'])
+        try:
+            player = game.add_player(form.cleaned_data['name'], form.cleaned_data['email'])
+        except ValidationError as exc:
+            messages.error(request, exc.messages[0])
+            return redirect(next_url)
         player_ids = request.session.get('player_ids', [])
         if player.pk not in player_ids:
             player_ids.append(player.pk)
@@ -206,12 +259,17 @@ def join(request, game_id):
 
 @require_POST
 def leave(request, player_id):
-    player = get_object_or_404(Player.objects.select_related('game'), pk=player_id)
+    player = get_object_or_404(
+        Player.objects.select_related('game__table__session__event'), pk=player_id,
+    )
     game = player.game
     next_url = _safe_next(request, game.get_absolute_url())
     player_ids = request.session.get('player_ids', [])
     if player.pk not in player_ids:
         messages.error(request, 'Możesz anulować tylko własny zapis.')
+        return redirect(next_url)
+    if game.is_closed:
+        messages.error(request, 'Zapisy na tę sesję są już zamknięte.')
         return redirect(next_url)
     name = player.name
     player_pk = player.pk

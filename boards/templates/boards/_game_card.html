@@ -62,10 +62,10 @@
       {% endif %}
 
       <div class="flex flex-wrap gap-1.5">
-        {% for player in game.active_players %}
+        {% for player in game.active_player_list %}
           <span class="badge badge-lg gap-1 {% if player.pk in my_player_ids %}badge-success{% else %}badge-outline{% endif %}">
             {{ player.name }}
-            {% if player.pk in my_player_ids %}
+            {% if player.pk in my_player_ids and not game.is_closed %}
               <form method="post" action="{% url 'boards:leave' player.pk %}" class="inline-flex">
                 {% csrf_token %}
                 <input type="hidden" name="next" value="{{ next }}">
@@ -79,14 +79,14 @@
         {% endfor %}
       </div>
 
-      {% if game.reserve_players %}
+      {% if game.reserve_player_list %}
         <div class="rounded-box bg-base-200/60 p-2">
           <p class="mb-1.5 text-[0.65rem] font-bold uppercase tracking-[0.16em] text-error">Rezerwa</p>
           <div class="flex flex-wrap gap-1.5">
-            {% for player in game.reserve_players %}
+            {% for player in game.reserve_player_list %}
               <span class="badge badge-outline badge-sm gap-1">
                 {{ player.name }}
-                {% if player.pk in my_player_ids %}
+                {% if player.pk in my_player_ids and not game.is_closed %}
                   <form method="post" action="{% url 'boards:leave' player.pk %}" class="inline-flex">
                     {% csrf_token %}
                     <input type="hidden" name="next" value="{{ next }}">
@@ -99,6 +99,11 @@
         </div>
       {% endif %}
 
+      {% if game.is_closed %}
+        <div class="rounded-box border border-base-300 bg-base-200/60 p-4 text-sm text-base-content/80">
+          Zapisy na tę sesję są już zamknięte.
+        </div>
+      {% else %}
       <div class="mt-auto pt-1">
         <details class="collapse collapse-arrow border border-base-300 bg-base-200/40">
           <summary class="collapse-title min-h-0 py-2.5 text-sm font-semibold text-primary">
@@ -109,12 +114,14 @@
               {% csrf_token %}
               <input type="hidden" name="next" value="{{ next }}">
               <input class="input input-sm w-full" type="text" name="name" placeholder="Twoje imię" required maxlength="120">
-              <input class="input input-sm w-full" type="email" name="email" placeholder="E-mail (opcjonalnie)">
+              <input class="input input-sm w-full" type="email" name="email" placeholder="E-mail">
+              <p class="text-xs text-base-content/60">Opcjonalnie. Adres widzi tylko organizator.</p>
               <button class="btn btn-primary btn-sm w-full" type="submit">Potwierdź zapis</button>
             </form>
           </div>
         </details>
       </div>
+      {% endif %}
     {% endif %}
   </div>
 </article>

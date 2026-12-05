@@ -7,7 +7,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from django.core.cache import cache
+from django.conf import settings
+from django.core.cache import caches
 
 BGG_API_URL = 'https://boardgamegeek.com/xmlapi2/thing?id={bgg_id}&stats=1'
 BGG_GAME_URL = 'https://boardgamegeek.com/boardgame/{bgg_id}/'
@@ -19,14 +20,16 @@ BGG_HOSTS = {
 }
 BGG_API_HOSTS = {'boardgamegeek.com', 'www.boardgamegeek.com'}
 BGG_IMAGE_DOMAINS = ('geekdo-images.com', 'boardgamegeek.com')
-REQUEST_TIMEOUT = 10
-MAX_ATTEMPTS = 4
-RETRY_DELAY_SECONDS = 1.0
+REQUEST_TIMEOUT = 5
+MAX_ATTEMPTS = 3
+RETRY_DELAY_SECONDS = 0.5
 MAX_XML_BYTES = 2 * 1024 * 1024
 READ_CHUNK_SIZE = 64 * 1024
 BGG_GAME_PATH = re.compile(r'^/boardgame/(\d+)(?:/[^/]+)?/?$')
 BGG_CACHE_KEY_PREFIX = 'bgg_game_'
 BGG_CACHE_TTL_SECONDS = 24 * 60 * 60
+
+cache = caches[settings.BGG_CACHE_ALIAS]
 
 
 class BggError(Exception):

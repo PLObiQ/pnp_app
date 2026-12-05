@@ -84,10 +84,10 @@
           <section>
             <h2 class="mb-3 text-xs font-bold uppercase tracking-[0.18em] text-base-content/60">Zapisani na grę</h2>
             <div class="flex flex-wrap gap-2">
-              {% for player in game.active_players %}
+              {% for player in game.active_player_list %}
                 <span class="badge badge-lg gap-1 {% if player.pk in my_player_ids %}badge-success{% else %}badge-outline{% endif %}">
                   {{ player.name }}
-                  {% if player.pk in my_player_ids %}
+                  {% if player.pk in my_player_ids and not game.is_closed %}
                     <form method="post" action="{% url 'boards:leave' player.pk %}" class="inline-flex">
                       {% csrf_token %}
                       <input type="hidden" name="next" value="{{ request.get_full_path }}">
@@ -102,14 +102,14 @@
             </div>
           </section>
 
-          {% if game.reserve_players %}
+          {% if game.reserve_player_list %}
             <section>
               <h2 class="mb-3 text-xs font-bold uppercase tracking-[0.18em] text-base-content/60">Lista rezerwowa</h2>
               <div class="flex flex-wrap gap-2">
-                {% for player in game.reserve_players %}
+                {% for player in game.reserve_player_list %}
                   <span class="badge badge-lg badge-outline gap-1">
                     {{ player.name }}
-                    {% if player.pk in my_player_ids %}
+                    {% if player.pk in my_player_ids and not game.is_closed %}
                       <form method="post" action="{% url 'boards:leave' player.pk %}" class="inline-flex">
                         {% csrf_token %}
                         <input type="hidden" name="next" value="{{ request.get_full_path }}">
@@ -127,17 +127,21 @@
 
     <aside class="card {% if game.is_spontaneous %}bg-accent text-accent-content{% else %}bg-secondary text-secondary-content{% endif %} shadow-xl lg:sticky lg:top-24">
       <div class="card-body gap-3">
-        {% if game.is_spontaneous %}
+        {% if game.is_closed %}
+          <h2 class="card-title font-display text-xl">Zapisy zakończone</h2>
+          <p class="text-sm opacity-80">Ta sesja już się zakończyła lub wydarzenie trafiło do archiwum. Możesz tylko przeglądać listę graczy.</p>
+        {% elif game.is_spontaneous %}
           <h2 class="card-title font-display text-xl">Granie spontaniczne</h2>
           <p class="text-sm text-accent-content opacity-70">Ten stół jest zawsze dostępny dla osób bez zapisu. Przyjdź na spotkanie i dołącz do gry.</p>
         {% else %}
           <h2 class="card-title font-display text-xl">{% if game.is_full %}Lista rezerwowa{% else %}Zapisz się{% endif %}</h2>
-          <p class="text-sm text-secondary-content/80">Podaj imię. E-mail jest opcjonalny i widzi go tylko organizator.</p>
+          <p class="text-sm text-secondary-content/80">Podaj imię.</p>
           <form method="post" action="{% url 'boards:join' game.pk %}" class="space-y-2">
             {% csrf_token %}
             <input type="hidden" name="next" value="{{ request.get_full_path }}">
             <input class="input w-full border-secondary-content/30 bg-secondary-content/10 text-secondary-content placeholder:text-secondary-content/50" type="text" name="name" placeholder="Twoje imię" required maxlength="120">
-            <input class="input w-full border-secondary-content/30 bg-secondary-content/10 text-secondary-content placeholder:text-secondary-content/50" type="email" name="email" placeholder="E-mail (opcjonalnie)">
+            <input class="input w-full border-secondary-content/30 bg-secondary-content/10 text-secondary-content placeholder:text-secondary-content/50" type="email" name="email" placeholder="E-mail">
+            <p class="text-xs text-secondary-content/70">Opcjonalnie. Adres widzi tylko organizator.</p>
             <button class="btn btn-accent w-full" type="submit">Potwierdź zapis</button>
           </form>
         {% endif %}

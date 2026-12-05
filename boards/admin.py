@@ -1,4 +1,6 @@
+from django import forms
 from django.contrib import admin
+from django.core.exceptions import ValidationError
 
 from .models import Event, EventSession, Game, GameTable, Player
 
@@ -30,8 +32,31 @@ class EventSessionAdmin(admin.ModelAdmin):
     inlines = [GameTableInline]
 
 
+class PlayerInlineFormSet(forms.BaseInlineFormSet):
+    def clean(self):
+        super().clean()
+        if any(self.errors):
+            return
+        game = self.instance
+        if not game.pk:
+            return
+        active = 0
+        for form in self.forms:
+            data = getattr(form, 'cleaned_data', None)
+            if not data or data.get('DELETE'):
+                continue
+            if not data.get('is_reserve'):
+                active += 1
+        if active > game.max_players:
+            raise ValidationError(
+                f'Liczba aktywnych graczy ({active}) przekracza limit miejsc '
+                f'({game.max_players}).'
+            )
+
+
 class PlayerInline(admin.TabularInline):
     model = Player
+    formset = PlayerInlineFormSet
     extra = 0
 
 
