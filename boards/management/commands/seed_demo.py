@@ -5,7 +5,6 @@ from pathlib import Path
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand
-from django.core.validators import URLValidator
 from django.utils import timezone
 
 from boards.models import Event, EventSession, Game, GameTable, next_table_number
@@ -65,108 +64,32 @@ def _aware(day, value):
     )
 
 
-def _optional_int(value):
-    if value in (None, ''):
-        return None
-    if isinstance(value, bool):
-        return None
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
-
-
-def _optional_float(value):
-    if value in (None, ''):
-        return None
-    if isinstance(value, bool):
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
-
-
-def _valid_url(value):
-    if value in (None, ''):
-        return True
-    if not isinstance(value, str):
-        return False
-    try:
-        URLValidator()(value)
-    except ValidationError:
-        return False
-    return True
-
-
 def _clean_bgg_entry(entry):
     if not isinstance(entry, dict):
         return None, 'wpis'
-
     name = entry.get('name')
     if not isinstance(name, str) or not name.strip():
         return None, 'name'
-
-    bgg_id = _optional_int(entry.get('bgg_id'))
-    if bgg_id is None or bgg_id <= 0:
-        return None, 'bgg_id'
-
-    length_minutes = _optional_int(entry.get('length_minutes'))
-    if length_minutes is None or not 5 <= length_minutes <= 1440:
-        return None, 'length_minutes'
-
-    max_players = _optional_int(entry.get('max_players'))
-    if max_players is None or not 1 <= max_players <= 99:
-        return None, 'max_players'
-
-    min_players = _optional_int(entry.get('min_players'))
-    if entry.get('min_players') not in (None, '') and min_players is None:
-        return None, 'min_players'
-    if min_players is not None:
-        if not 1 <= min_players <= 99:
-            return None, 'min_players'
-        if min_players > max_players:
-            return None, 'min_players'
-
-    best_players = _optional_int(entry.get('best_players'))
-    if entry.get('best_players') not in (None, '') and best_players is None:
-        return None, 'best_players'
-    if best_players is not None and not 1 <= best_players <= 99:
-        return None, 'best_players'
-
-    reservation_threshold = _optional_int(entry.get('reservation_threshold'))
-    if (
-        entry.get('reservation_threshold') not in (None, '')
-        and reservation_threshold is None
-    ):
-        return None, 'reservation_threshold'
-    if reservation_threshold is not None:
-        if not 1 <= reservation_threshold <= 99:
-            return None, 'reservation_threshold'
-        if reservation_threshold > max_players:
-            return None, 'reservation_threshold'
-
-    weight = _optional_float(entry.get('weight'))
-    if entry.get('weight') not in (None, '') and weight is None:
-        return None, 'weight'
-
-    if not _valid_url(entry.get('thumbnail')):
-        return None, 'thumbnail'
-    if not _valid_url(entry.get('link')):
-        return None, 'link'
-
-    return {
+    cleaned = {
         'name': name.strip(),
-        'bgg_id': bgg_id,
-        'length_minutes': length_minutes,
-        'min_players': min_players,
-        'max_players': max_players,
-        'best_players': best_players,
-        'reservation_threshold': reservation_threshold,
-        'weight': weight if weight is not None else 1,
+        'bgg_id': entry.get('bgg_id'),
+        'length_minutes': entry.get('length_minutes'),
+        'min_players': entry.get('min_players'),
+        'max_players': entry.get('max_players'),
+        'best_players': entry.get('best_players'),
+        'reservation_threshold': entry.get('reservation_threshold'),
+        'weight': entry.get('weight') if entry.get('weight') is not None else 1,
         'thumbnail': entry.get('thumbnail') or '',
         'link': entry.get('link') or '',
-    }, None
+    }
+    game = Game(**cleaned)
+    try:
+        game.clean_fields(exclude=['table', 'start_datetime'])
+        game.clean()
+    except ValidationError as exc:
+        field = next(iter(exc.message_dict), 'gra') if exc.message_dict else 'gra'
+        return None, field
+    return cleaned, None
 
 
 class Command(BaseCommand):
@@ -209,13 +132,13 @@ class Command(BaseCommand):
 
         for index, data in enumerate(FICTIONAL_GAMES):
             session = session_one if index < 2 else session_two
-            self._create_game(event, session, data, data['players'])
+            self._create_game(session, data, data['players'])
 
         for index, data in enumerate(bgg_games):
             data = dict(data)
             data['host_name'] = DEMO_HOSTS[index % len(DEMO_HOSTS)]
             data['comment'] = 'Gra z importu BoardGameGeek.'
-            self._create_game(event, session_two, data, [data['host_name']])
+            self._create_game(session_two, data, [data['host_name']])
 
         if not SEED_BGG_GAMES_PATH.exists():
             self.stdout.write(
@@ -228,9 +151,8 @@ class Command(BaseCommand):
 
         self.stdout.write(self.style.SUCCESS(f'Utworzono wydarzenie „{event.name}” z 2 sesjami i stołami.'))
 
-    def _create_game(self, event, session, data, players):
+    def _create_game(self, session, data, players):
         table = GameTable.objects.create(
-            event=event,
             session=session,
             table_number=next_table_number(session),
             host_name=data['host_name'],

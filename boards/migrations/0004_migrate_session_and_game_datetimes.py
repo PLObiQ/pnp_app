@@ -42,10 +42,6 @@ def forwards(apps, schema_editor):
 
     for game in Game.objects.select_related('table__session').all():
         session = game.table.session
-        if session.start_datetime is None or session.end_datetime is None:
-            raise RuntimeError(
-                f'Gra pk={game.pk} nie ma sesji z poprawnymi datami.'
-            )
         session_start = timezone.localtime(session.start_datetime)
         session_end = timezone.localtime(session.end_datetime)
         start_date = session_start.date()

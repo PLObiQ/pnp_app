@@ -1,5 +1,3 @@
-from datetime import timedelta
-
 from django import forms
 
 from .models import (
@@ -9,6 +7,8 @@ from .models import (
     GAME_MIN_LENGTH_MINUTES,
     GAME_MIN_PLAYERS,
     EventSession,
+    Game,
+    game_validation_errors,
 )
 from .services.bgg import sanitize_bgg_image_url
 
@@ -145,43 +145,30 @@ class CreateTableForm(forms.Form):
         best_players = cleaned_data.get('best_players')
         threshold = cleaned_data.get('reservation_threshold')
 
-        if min_players and max_players and min_players > max_players:
-            self.add_error(
-                'min_players',
-                'Minimalna liczba graczy nie może przekraczać maksymalnej.',
-            )
+        if session and self.event and session.event_id != self.event.pk:
+            self.add_error('session', 'Wybrana sesja nie należy do tego wydarzenia.')
 
-        if threshold is None and best_players and max_players:
-            threshold = min(best_players, max_players)
-            cleaned_data['reservation_threshold'] = threshold
+        game = Game(
+            name=cleaned_data.get('name') or '',
+            start_datetime=start_datetime,
+            length_minutes=length_minutes,
+            min_players=min_players,
+            max_players=max_players,
+            best_players=best_players,
+            reservation_threshold=threshold,
+        )
+        errors = game_validation_errors(game, session)
+        for field, message in errors.items():
+            self.add_error(field, message)
 
-        if threshold is None:
+        threshold_error = errors.get('reservation_threshold')
+        if threshold_error is None and game.reservation_threshold is None:
             self.add_error(
                 'reservation_threshold',
                 'Podaj próg rezerwacji. BGG nie udostępniło rekomendacji Best.',
             )
-        elif max_players and threshold > max_players:
-            self.add_error(
-                'reservation_threshold',
-                'Próg rezerwacji nie może przekraczać maksymalnej liczby graczy.',
-            )
-
-        if session and self.event and session.event_id != self.event.pk:
-            self.add_error('session', 'Wybrana sesja nie należy do tego wydarzenia.')
-
-        if session and start_datetime and length_minutes:
-            if start_datetime < session.start_datetime:
-                self.add_error(
-                    'start_datetime',
-                    'Gra nie może rozpocząć się przed wybraną sesją.',
-                )
-            else:
-                game_end = start_datetime + timedelta(minutes=length_minutes)
-                if game_end > session.end_datetime:
-                    self.add_error(
-                        'start_datetime',
-                        'Gra musi zakończyć się najpóźniej wraz z wybraną sesją.',
-                    )
+        elif threshold_error is None:
+            cleaned_data['reservation_threshold'] = game.reservation_threshold
         return cleaned_data
 
 

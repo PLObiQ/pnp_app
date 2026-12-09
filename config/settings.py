@@ -25,33 +25,52 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / '.env')
 
 
+def env_bool(name, default=False):
+    value = os.getenv(name)
+    if value is None:
+        return default
+    return value.lower() in ('1', 'true', 'yes', 'on')
+
+
+def env_list(name, default=None):
+    value = os.getenv(name)
+    if value is None:
+        return default
+    return [item.strip() for item in value.split(',') if item.strip()]
+
+
+def require_secret_key():
+    value = os.getenv('DJANGO_SECRET_KEY')
+    if not value:
+        raise ImproperlyConfigured(
+            'DJANGO_SECRET_KEY is not set. Add it to your .env file or environment '
+            '(see .env.example).'
+        )
+    return value
+
+
+def proxy_ssl_header():
+    if env_bool('DJANGO_SECURE_PROXY_SSL_HEADER'):
+        return ('HTTP_X_FORWARDED_PROTO', 'https')
+    return None
+
+
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.getenv('DJANGO_SECRET_KEY')
-if not SECRET_KEY:
-    raise ImproperlyConfigured(
-        'DJANGO_SECRET_KEY is not set. Add it to your .env file or environment '
-        '(see .env.example).'
-    )
+SECRET_KEY = require_secret_key()
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.getenv('DJANGO_DEBUG', 'False').lower() in ('1', 'true', 'yes', 'on')
+DEBUG = env_bool('DJANGO_DEBUG')
 
 
-_allowed_hosts_env = os.getenv('DJANGO_ALLOWED_HOSTS')
-if _allowed_hosts_env is None:
-    ALLOWED_HOSTS = ['localhost', '127.0.0.1', '0.0.0.0']
-else:
-    ALLOWED_HOSTS = [
-        host.strip() for host in _allowed_hosts_env.split(',') if host.strip()
-    ]
+ALLOWED_HOSTS = env_list(
+    'DJANGO_ALLOWED_HOSTS',
+    default=['localhost', '127.0.0.1', '0.0.0.0'],
+)
 
-_SECURE_FLAG_DEFAULT = 'False'
-SECURE_SSL_REDIRECT = os.getenv(
-    'DJANGO_SECURE_SSL_REDIRECT', _SECURE_FLAG_DEFAULT,
-).lower() in ('1', 'true', 'yes', 'on')
+SECURE_SSL_REDIRECT = env_bool('DJANGO_SECURE_SSL_REDIRECT')
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
 SECURE_HSTS_SECONDS = int(os.getenv('DJANGO_SECURE_HSTS_SECONDS', '0'))
@@ -63,7 +82,14 @@ TRUSTED_PROXY_IPS = {
     ip.strip() for ip in os.getenv('DJANGO_TRUSTED_PROXY_IPS', '').split(',') if ip.strip()
 }
 
+PROXY_HOPS = int(os.getenv('DJANGO_PROXY_HOPS', '0'))
+
+SECURE_PROXY_SSL_HEADER = proxy_ssl_header()
+
+CSRF_TRUSTED_ORIGINS = env_list('DJANGO_CSRF_TRUSTED_ORIGINS', default=[])
+
 BGG_CACHE_ALIAS = os.getenv('BGG_CACHE_ALIAS', 'default')
+RATE_LIMIT_CACHE_ALIAS = os.getenv('RATE_LIMIT_CACHE_ALIAS', 'default')
 
 
 # Application definition

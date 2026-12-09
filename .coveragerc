@@ -1,0 +1,14 @@
+[run]
+branch = True
+source =
+    boards
+    config
+omit =
+    */tests.py
+    */tests_bgg.py
+    */test_bgg.py
+    */tests/*
+
+[report]
+fail_under = 100
+show_missing = True

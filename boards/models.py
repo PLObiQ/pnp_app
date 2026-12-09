@@ -28,6 +28,54 @@ def _local(value):
     return value
 
 
+def game_schedule_error(start_datetime, length_minutes, session):
+    """Return (field, message) when a game does not fit inside its session."""
+    if not start_datetime or not length_minutes or session is None:
+        return None
+    if start_datetime < session.start_datetime:
+        return 'start_datetime', 'Gra nie może rozpocząć się przed sesją.'
+    try:
+        game_end = start_datetime + timedelta(minutes=length_minutes)
+    except OverflowError:
+        return 'start_datetime', 'Gra musi zakończyć się najpóźniej wraz z sesją.'
+    if game_end > session.end_datetime:
+        return 'start_datetime', 'Gra musi zakończyć się najpóźniej wraz z sesją.'
+    return None
+
+
+def game_validation_errors(game, session=None):
+    """Return field errors for rules shared by the model and the form."""
+    errors = {}
+    if game.min_players and game.max_players and game.min_players > game.max_players:
+        errors['min_players'] = 'Minimalna liczba graczy nie może przekraczać maksymalnej.'
+    if (
+        game.reservation_threshold is None
+        and game.best_players
+        and game.max_players
+    ):
+        game.reservation_threshold = min(game.best_players, game.max_players)
+    if game.reservation_threshold is not None:
+        if game.reservation_threshold < 1:
+            errors['reservation_threshold'] = 'Próg rezerwacji musi wynosić co najmniej 1.'
+        elif game.max_players and game.reservation_threshold > game.max_players:
+            errors['reservation_threshold'] = (
+                'Próg rezerwacji nie może przekraczać maksymalnej liczby graczy.'
+            )
+    if game.pk and game.max_players is not None:
+        active_count = game.active_players.count()
+        if active_count > game.max_players:
+            errors['max_players'] = (
+                'Nie można zmniejszyć limitu miejsc poniżej liczby '
+                f'zapisanych graczy ({active_count}).'
+            )
+    schedule_error = game_schedule_error(
+        game.start_datetime, game.length_minutes, session,
+    )
+    if schedule_error:
+        errors[schedule_error[0]] = schedule_error[1]
+    return errors
+
+
 class Event(models.Model):
     name = models.CharField(max_length=200)
     is_archived = models.BooleanField(default=False)
@@ -48,10 +96,8 @@ class Event(models.Model):
         for session in self.sessions.all():
             start = _local(session.start_datetime)
             end = _local(session.end_datetime)
-            if start:
-                dates.append(start.date())
-            if end:
-                dates.append(end.date())
+            dates.append(start.date())
+            dates.append(end.date())
         if not dates:
             return ''
         first = min(dates)
@@ -98,9 +144,9 @@ class EventSession(models.Model):
             invalid_games = [
                 game.name
                 for game in Game.objects.filter(table__session_id=self.pk)
-                if game.start_datetime < self.start_datetime
-                or game.start_datetime + timedelta(minutes=game.length_minutes)
-                > self.end_datetime
+                if game_schedule_error(
+                    game.start_datetime, game.length_minutes, self,
+                )
             ]
             if invalid_games:
                 names = ', '.join(invalid_games)
@@ -130,13 +176,12 @@ class EventSession(models.Model):
         return self.event.is_archived or self.is_finished
 
     def save(self, *args, **kwargs):
+        """Save the session and make sure its spontaneous tables exist."""
         super().save(*args, **kwargs)
-        if self.pk:
-            ensure_spontaneous_tables(self)
+        ensure_spontaneous_tables(self)
 
 
 class GameTable(models.Model):
-    event = models.ForeignKey(Event, related_name='tables', on_delete=models.CASCADE)
     session = models.ForeignKey(EventSession, related_name='tables', on_delete=models.CASCADE)
     table_number = models.PositiveIntegerField()
     table_name = models.CharField(max_length=120, blank=True)
@@ -157,14 +202,6 @@ class GameTable(models.Model):
 
     def clean(self):
         super().clean()
-        if self.session_id and self.event_id:
-            session_event_id = EventSession.objects.filter(
-                pk=self.session_id,
-            ).values_list('event_id', flat=True).first()
-            if session_event_id is not None and session_event_id != self.event_id:
-                raise ValidationError({
-                    'session': 'Sesja musi należeć do tego samego wydarzenia co stół.'
-                })
         if not self.is_spontaneous or not self.session_id:
             return
         other_spontaneous = GameTable.objects.filter(
@@ -194,7 +231,10 @@ class Game(models.Model):
     length_minutes = models.PositiveIntegerField(
         default=60,
         validators=[
-            MinValueValidator(GAME_MIN_LENGTH_MINUTES),
+            MinValueValidator(
+                GAME_MIN_LENGTH_MINUTES,
+                message=f'Czas trwania gry musi wynosić co najmniej {GAME_MIN_LENGTH_MINUTES} min.',
+            ),
             MaxValueValidator(GAME_MAX_LENGTH_MINUTES),
         ],
     )
@@ -234,37 +274,8 @@ class Game(models.Model):
 
     def clean(self):
         super().clean()
-        errors = {}
-        if self.length_minutes is not None and self.length_minutes < GAME_MIN_LENGTH_MINUTES:
-            errors['length_minutes'] = (
-                f'Czas trwania gry musi wynosić co najmniej {GAME_MIN_LENGTH_MINUTES} min.'
-            )
-        if self.min_players and self.max_players and self.min_players > self.max_players:
-            errors['min_players'] = 'Minimalna liczba graczy nie może przekraczać maksymalnej.'
-        if self.pk and self.max_players is not None:
-            active_count = self.active_players.count()
-            if active_count > self.max_players:
-                errors['max_players'] = (
-                    'Nie można zmniejszyć limitu miejsc poniżej liczby '
-                    f'zapisanych graczy ({active_count}).'
-                )
-        if self.reservation_threshold is not None:
-            if self.reservation_threshold < 1:
-                errors['reservation_threshold'] = 'Próg rezerwacji musi wynosić co najmniej 1.'
-            elif self.max_players and self.reservation_threshold > self.max_players:
-                errors['reservation_threshold'] = 'Próg rezerwacji nie może przekraczać maksymalnej liczby graczy.'
-        if (
-            self.start_datetime
-            and self.length_minutes
-            and self.length_minutes > 0
-            and self.table_id
-        ):
-            session = self.table.session
-            game_end = self.start_datetime + timedelta(minutes=self.length_minutes)
-            if self.start_datetime < session.start_datetime:
-                errors['start_datetime'] = 'Gra nie może rozpocząć się przed sesją.'
-            elif game_end > session.end_datetime:
-                errors['start_datetime'] = 'Gra musi zakończyć się najpóźniej wraz z sesją.'
+        session = self.table.session if self.table_id else None
+        errors = game_validation_errors(self, session)
         if errors:
             raise ValidationError(errors)
 
@@ -316,10 +327,6 @@ class Game(models.Model):
         return self.active_players.count()
 
     @property
-    def seats_taken(self):
-        return self.active_count
-
-    @property
     def is_spontaneous(self):
         return self.table.is_spontaneous
 
@@ -362,12 +369,26 @@ class Game(models.Model):
         return 'Zarezerwowany' if self.is_reserved else 'Wirtualny'
 
     @property
+    def status_badge_class(self):
+        if self.is_spontaneous:
+            return 'badge-accent'
+        return 'badge-success' if self.is_reserved else 'badge-ghost'
+
+    @property
+    def capacity_badge_class(self):
+        return 'badge-error' if self.is_full else 'badge-secondary'
+
+    @property
+    def bringer_name(self):
+        return self.table.host_name or self.brings_name
+
+    @property
     def free_seats(self):
-        return max(self.max_players - self.seats_taken, 0)
+        return max(self.max_players - self.active_count, 0)
 
     @property
     def is_full(self):
-        return self.seats_taken >= self.max_players
+        return self.active_count >= self.max_players
 
     @property
     def free_seats_range(self):
@@ -382,15 +403,18 @@ class Game(models.Model):
             next_player.save(update_fields=['is_reserve'])
 
     def save(self, *args, **kwargs):
+        """Save the game and promote waiting reserves into freed seats."""
         super().save(*args, **kwargs)
-        if self.pk:
-            self.promote_from_reserve()
+        self.promote_from_reserve()
+
+    def _player_name_exists(self, normalized_name):
+        return self.players.filter(normalized_name=normalized_name).exists()
 
     def add_player(self, name, email=''):
         normalized_name = self.normalize_player_name(name)
         with transaction.atomic():
             game = Game.objects.select_for_update().get(pk=self.pk)
-            if game.players.filter(normalized_name=normalized_name).exists():
+            if game._player_name_exists(normalized_name):
                 raise ValidationError(
                     'Osoba o tym imieniu jest już zapisana na tę grę.'
                 )
@@ -465,6 +489,7 @@ def next_table_number(session):
 
 
 def ensure_spontaneous_tables(session):
+    """Ensure the session has its fixed set of spontaneous tables and games."""
     with transaction.atomic():
         session = EventSession.objects.select_for_update().get(pk=session.pk)
         tables = list(
@@ -488,7 +513,6 @@ def ensure_spontaneous_tables(session):
         missing = SPONTANEOUS_TABLE_COUNT - len(tables)
         for _ in range(max(missing, 0)):
             table = GameTable.objects.create(
-                event_id=session.event_id,
                 session_id=session.pk,
                 table_number=next_table_number(session),
                 table_name=SPONTANEOUS_TABLE_NAME,
@@ -506,6 +530,7 @@ def ensure_spontaneous_tables(session):
 
 @receiver(post_delete, sender=Player)
 def promote_reserve_after_player_delete(sender, instance, **kwargs):
+    """Promote the next reserve whenever an active player is deleted."""
     if instance.is_reserve or not instance.game_id:
         return
     try:

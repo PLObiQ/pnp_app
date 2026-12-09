@@ -33,7 +33,7 @@
         </div>
 
         <div class="flex flex-wrap gap-2">
-          <span class="badge badge-lg {% if game.is_spontaneous %}badge-accent{% elif game.is_reserved %}badge-success{% else %}badge-ghost{% endif %}">{{ game.status_label }}</span>
+          <span class="badge badge-lg {{ game.status_badge_class }}">{{ game.status_label }}</span>
           <span class="badge badge-lg badge-neutral">{{ game.start_datetime|date:"l j E, H:i" }}</span>
           <span class="badge badge-lg badge-ghost">{{ game.length_minutes }} min</span>
           {% if game.end_datetime %}
@@ -44,22 +44,20 @@
             {% if game.reservation_threshold %}
               <span class="badge badge-lg badge-outline">próg {{ game.reservation_threshold }}</span>
             {% endif %}
-            <span class="badge badge-lg {% if game.is_full %}badge-error{% else %}badge-secondary{% endif %}">{{ game.seats_taken }}/{{ game.max_players }} zapisanych</span>
+            <span class="badge badge-lg {{ game.capacity_badge_class }}">{{ game.active_count }}/{{ game.max_players }} zapisanych</span>
           {% endif %}
         </div>
 
-        {% if game.table.host_name %}
-          <p class="text-sm text-base-content/70">przynosi <span class="font-semibold text-base-content">{{ game.table.host_name }}</span></p>
-        {% elif game.brings_name %}
-          <p class="text-sm text-base-content/70">przynosi <span class="font-semibold text-base-content">{{ game.brings_name }}</span></p>
+        {% if game.bringer_name %}
+          <p class="text-sm text-base-content/70">przynosi <span class="font-semibold text-base-content">{{ game.bringer_name }}</span></p>
         {% endif %}
         {% if game.reservation_threshold and not game.is_spontaneous %}
           <div class="rounded-box space-y-1 border border-base-300 bg-base-200/60 p-4 text-sm">
             <p class="font-semibold">Próg rezerwacji stolika: {{ game.reservation_threshold }} zapisanych osób</p>
             {% if game.is_reserved %}
-              <p class="text-base-content/70">Próg osiągnięty — obecnie {{ game.seats_taken }}/{{ game.reservation_threshold }}.</p>
+              <p class="text-base-content/70">Próg osiągnięty — obecnie {{ game.active_count }}/{{ game.reservation_threshold }}.</p>
             {% else %}
-              <p class="text-base-content/70">Obecnie {{ game.seats_taken }}/{{ game.reservation_threshold }} — brakuje jeszcze {{ game.players_to_reservation }} os.</p>
+              <p class="text-base-content/70">Obecnie {{ game.active_count }}/{{ game.reservation_threshold }} — brakuje jeszcze {{ game.players_to_reservation }} os.</p>
             {% endif %}
           </div>
         {% endif %}

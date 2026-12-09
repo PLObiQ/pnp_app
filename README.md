@@ -46,10 +46,26 @@
  | `DJANGO_SECRET_KEY` | wymagana, unikalny sekret |
  | `DJANGO_DEBUG` | `True` tylko lokalnie, domyślnie wyłączone |
  | `DJANGO_ALLOWED_HOSTS` | opcjonalna lista hostów po przecinku |
- | `DJANGO_TRUSTED_PROXY_IPS` | opcjonalna lista zaufanych proxy po przecinku |
- | `DJANGO_SECURE_SSL_REDIRECT` | wymuś HTTPS, domyślnie wyłączone |
- | `DJANGO_SECURE_HSTS_SECONDS` | HSTS w sekundach, domyślnie wyłączony |
- | `BGG_API_TOKEN` | token API BoardGameGeek, potrzebny tylko do importu gier |
+| `DJANGO_TRUSTED_PROXY_IPS` | opcjonalna lista zaufanych proxy po przecinku |
+| `DJANGO_PROXY_HOPS` | liczba zaufanych proxy przed aplikacją, domyślnie `0` |
+| `DJANGO_SECURE_PROXY_SSL_HEADER` | zaufaj nagłówkowi `X-Forwarded-Proto`, domyślnie wyłączone |
+| `DJANGO_CSRF_TRUSTED_ORIGINS` | opcjonalna lista zaufanych źródeł CSRF po przecinku |
+| `DJANGO_SECURE_SSL_REDIRECT` | wymuś HTTPS, domyślnie wyłączone |
+| `DJANGO_SECURE_HSTS_SECONDS` | HSTS w sekundach, domyślnie wyłączony |
+| `BGG_API_TOKEN` | token API BoardGameGeek, potrzebny tylko do importu gier |
+| `BGG_CACHE_ALIAS` | alias cache dla danych BGG, domyślnie `default` |
+| `RATE_LIMIT_CACHE_ALIAS` | alias cache dla limitów zapytań, domyślnie `default` |
+
+Limity zapytań domyślnie korzystają z cache procesu, więc przy wielu procesach warto wskazać wspólny cache w bazie. Przykład w `settings.py`:
+
+```python
+CACHES = {
+    'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'},
+    'ratelimit': {'BACKEND': 'django.core.cache.backends.db.DatabaseCache', 'LOCATION': 'rate_limit_cache'},
+}
+```
+
+Po dodaniu aliasu uruchom `python manage.py createcachetable`, a w `.env` ustaw `RATE_LIMIT_CACHE_ALIAS=ratelimit`.
  
  Pliku `.env` nie dodawaj do repozytorium.
  
@@ -64,9 +80,21 @@
  
  ## Testy
  
- ```bash
- DJANGO_SECRET_KEY=test python manage.py test
- ```
+```bash
+DJANGO_SECRET_KEY=test python manage.py test
+```
+
+Pomiar pokrycia (progi i zakres w `.coveragerc`, wymagane 100%):
+
+```bash
+pip install -r requirements-dev.txt
+DJANGO_SECRET_KEY=test coverage run manage.py test
+coverage report
+```
+
+Pełny raport HTML: `coverage html` (katalog `htmlcov/`). Pokrycie obejmuje kod aplikacji, migracje i konfigurację; próg jest równy 100%.
+
+Testy JavaScript: `npm test` (`node:test`) mierzą pokrycie wydzielonego `boards/static/boards/bgg_utils.js` z progiem 95%; kod zależny od DOM w `create_table.js` pozostaje poza pomiarem z decyzji użytkownika.
 
  CI (`.github/workflows/ci.yml`) uruchamia testy, sprawdza brakujące migracje oraz audytuje zależności za pomocą `pip-audit`. Audyt lokalnie:
 

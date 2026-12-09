@@ -28,17 +28,15 @@
     </div>
 
     <div class="flex flex-wrap items-center gap-1.5">
-      <span class="badge badge-sm {% if game.is_spontaneous %}badge-accent{% elif game.is_reserved %}badge-success{% else %}badge-ghost{% endif %}">{{ game.status_label }}</span>
+      <span class="badge badge-sm {{ game.status_badge_class }}">{{ game.status_label }}</span>
       <span class="badge badge-secondary badge-sm">Stół {{ game.table.table_number }}</span>
       {% if not game.is_spontaneous %}
-        <span class="badge badge-sm {% if game.is_full %}badge-error{% else %}badge-secondary{% endif %}">{{ game.seats_taken }}/{{ game.max_players }} zapisanych</span>
+        <span class="badge badge-sm {{ game.capacity_badge_class }}">{{ game.active_count }}/{{ game.max_players }} zapisanych</span>
       {% endif %}
     </div>
 
-    {% if game.table.host_name %}
-      <p class="text-sm text-base-content/70">przynosi <span class="font-semibold text-base-content">{{ game.table.host_name }}</span></p>
-    {% elif game.brings_name %}
-      <p class="text-sm text-base-content/70">przynosi <span class="font-semibold text-base-content">{{ game.brings_name }}</span></p>
+    {% if game.bringer_name %}
+      <p class="text-sm text-base-content/70">przynosi <span class="font-semibold text-base-content">{{ game.bringer_name }}</span></p>
     {% endif %}
     {% if game.comment %}
       <p class="whitespace-pre-line text-sm text-base-content/70">{{ game.comment }}</p>
@@ -53,9 +51,9 @@
         <div class="rounded-box bg-base-200/60 p-2 text-sm">
           {% if game.is_reserved %}
             <span class="font-semibold">Próg rezerwacji stolika {{ game.reservation_threshold }} os. osiągnięty</span>
-            <span class="text-base-content/70">({{ game.seats_taken }}/{{ game.reservation_threshold }})</span>
+            <span class="text-base-content/70">({{ game.active_count }}/{{ game.reservation_threshold }})</span>
           {% else %}
-            <span class="font-semibold">Próg rezerwacji stolika: {{ game.reservation_threshold }} os. ({{ game.seats_taken }}/{{ game.reservation_threshold }})</span>
+            <span class="font-semibold">Próg rezerwacji stolika: {{ game.reservation_threshold }} os. ({{ game.active_count }}/{{ game.reservation_threshold }})</span>
             <span class="text-base-content/70">— brakuje {{ game.players_to_reservation }} os.</span>
           {% endif %}
         </div>

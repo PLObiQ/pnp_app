@@ -3,7 +3,8 @@
   "private": true,
   "scripts": {
     "build": "tailwindcss -i ./assets/tailwind.css -o ./boards/static/boards/tailwind.css --minify",
-    "watch": "tailwindcss -i ./assets/tailwind.css -o ./boards/static/boards/tailwind.css --watch"
+    "watch": "tailwindcss -i ./assets/tailwind.css -o ./boards/static/boards/tailwind.css --watch",
+    "test": "node --test --experimental-test-coverage --test-coverage-include=boards/static/boards/bgg_utils.js --test-coverage-lines=95 --test-coverage-branches=95 --test-coverage-functions=95 boards/static_tests/bgg_utils.test.js"
   },
   "devDependencies": {
     "@tailwindcss/cli": "^4.3.5",

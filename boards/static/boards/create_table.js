@@ -11,32 +11,13 @@
     const previewMissing = document.getElementById('bgg-preview-missing');
     const csrfToken = form.querySelector('[name=csrfmiddlewaretoken]').value;
 
-    const hasValue = (value) => value !== null && value !== undefined && String(value).trim() !== '';
-
-    const isHttpsUrl = (value) => {
-      try {
-        return new URL(value).protocol === 'https:';
-      } catch (error) {
-        return false;
-      }
-    };
-
-    const isBggImageUrl = (value) => {
-      try {
-        const url = new URL(value);
-        if (url.protocol !== 'https:' || url.username || url.password) {
-          return false;
-        }
-        return [
-          'geekdo-images.com',
-          'boardgamegeek.com',
-        ].some((domain) => (
-          url.hostname === domain || url.hostname.endsWith(`.${domain}`)
-        ));
-      } catch (error) {
-        return false;
-      }
-    };
+    const {
+      hasValue,
+      isHttpsUrl,
+      isBggImageUrl,
+      formatWeight,
+      reservationThreshold,
+    } = globalThis.BggUtils;
 
     const feedbackFor = (name) => form.querySelector(`[data-bgg-feedback="${name}"]`);
 
@@ -107,8 +88,7 @@
       setField('min_players', data.min_players);
       setField('max_players', data.max_players);
       if (hasValue(data.weight)) {
-        const weight = Number.parseFloat(data.weight);
-        setField('weight', Number.isFinite(weight) ? weight.toFixed(2) : data.weight);
+        setField('weight', formatWeight(data.weight));
       } else {
         showFeedback('weight', 'BGG nie udostępnia tej informacji.');
       }
@@ -123,12 +103,13 @@
         'BGG nie udostępnia rekomendacji Best.',
       );
       if (hasBest) {
-        const maxPlayers = Number.parseInt(form.elements['max_players'].value, 10);
-        const bestPlayers = Number.parseInt(data.best_players, 10);
-        const threshold = Number.isFinite(maxPlayers) && maxPlayers > 0
-          ? Math.min(bestPlayers, maxPlayers)
-          : bestPlayers;
-        setField('reservation_threshold', threshold);
+        setField(
+          'reservation_threshold',
+          reservationThreshold(
+            data.best_players,
+            form.elements['max_players'].value,
+          ),
+        );
       } else {
         showFeedback(
           'reservation_threshold',

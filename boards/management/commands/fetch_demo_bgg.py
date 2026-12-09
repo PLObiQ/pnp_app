@@ -87,8 +87,6 @@ class Command(BaseCommand):
             entry = _demo_entry(data)
             if entry['bgg_id'] is not None:
                 by_id[entry['bgg_id']] = entry
-            else:
-                entries.append(entry)
 
         entries = list(by_id.values())
         SEED_BGG_GAMES_PATH.parent.mkdir(parents=True, exist_ok=True)
