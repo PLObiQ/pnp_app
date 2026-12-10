@@ -231,3 +231,6 @@ boards/management/commands/seed_bgg_games.json
 
 # Local database backup
 db.sqlite3.bak
+
+# Collected static files
+staticfiles/

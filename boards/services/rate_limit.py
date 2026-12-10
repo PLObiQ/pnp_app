@@ -2,6 +2,7 @@ import logging
 
 from django.conf import settings
 from django.core.cache import caches
+from django.http import HttpRequest
 
 logger = logging.getLogger(__name__)
 
@@ -11,7 +12,7 @@ def _get_cache():
     return caches[alias]
 
 
-def get_client_ip(request):
+def get_client_ip(request: HttpRequest) -> str:
     remote_addr = request.META.get('REMOTE_ADDR', '')
     hops = getattr(settings, 'PROXY_HOPS', 0)
     if hops > 0:
@@ -39,7 +40,12 @@ def get_client_ip(request):
     return remote_addr
 
 
-def rate_limit_exceeded(request, key_prefix, limit, window_seconds):
+def rate_limit_exceeded(
+    request: HttpRequest,
+    key_prefix: str,
+    limit: int,
+    window_seconds: int,
+) -> bool:
     key = f'{key_prefix}{get_client_ip(request)}'
     cache = _get_cache()
     try:
@@ -49,4 +55,7 @@ def rate_limit_exceeded(request, key_prefix, limit, window_seconds):
     except Exception:
         logger.warning('Rate limit cache failure; allowing request.', exc_info=True)
         return False
-    return count > limit
+    if count > limit:
+        logger.warning('rate_limit_exceeded key_prefix=%s', key_prefix)
+        return True
+    return False

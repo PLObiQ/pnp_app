@@ -28,13 +28,13 @@
       {% if sessions %}
         <div class="card border border-base-300 bg-base-100 shadow-sm">
           <div class="card-body gap-3 p-4">
-            <h2 class="text-xs font-bold uppercase tracking-[0.18em] text-base-content/60">Sesje wydarzenia</h2>
+            <h2 class="text-xs font-bold uppercase tracking-[0.18em] text-base-content/70">Sesje wydarzenia</h2>
             <nav class="flex flex-col gap-1.5" aria-label="Sesje wydarzenia">
               {% for session in sessions %}
                 <a href="#session-{{ session.pk }}"
                    class="flex flex-col gap-0.5 rounded-field px-3 py-2 text-sm transition hover:bg-base-200">
                   <span class="font-semibold">{{ session.label }}</span>
-                  <span class="text-xs text-base-content/60">
+                  <span class="text-xs text-base-content/70">
                     {{ session.start_datetime|date:"d.m, H:i" }}–{{ session.end_datetime|date:"d.m, H:i" }}
                   </span>
                 </a>

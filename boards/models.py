@@ -119,6 +119,11 @@ class EventSession(models.Model):
     def __str__(self):
         return self.label
 
+    def save(self, *args, **kwargs):
+        """Save the session and make sure its spontaneous tables exist."""
+        super().save(*args, **kwargs)
+        ensure_spontaneous_tables(self)
+
     def clean(self):
         super().clean()
         if not self.start_datetime or not self.end_datetime:
@@ -175,11 +180,6 @@ class EventSession(models.Model):
     def is_closed(self):
         return self.event.is_archived or self.is_finished
 
-    def save(self, *args, **kwargs):
-        """Save the session and make sure its spontaneous tables exist."""
-        super().save(*args, **kwargs)
-        ensure_spontaneous_tables(self)
-
 
 class GameTable(models.Model):
     session = models.ForeignKey(EventSession, related_name='tables', on_delete=models.CASCADE)
@@ -211,7 +211,10 @@ class GameTable(models.Model):
             other_spontaneous = other_spontaneous.exclude(pk=self.pk)
         if other_spontaneous.count() >= SPONTANEOUS_TABLE_COUNT:
             raise ValidationError({
-                'is_spontaneous': f'Na jedną sesję przypadają dokładnie {SPONTANEOUS_TABLE_COUNT} stoły spontaniczne.'
+                'is_spontaneous': (
+                    'Na jedną sesję przypadają dokładnie '
+                    f'{SPONTANEOUS_TABLE_COUNT} stoły spontaniczne.'
+                )
             })
 
     @property
@@ -272,15 +275,20 @@ class Game(models.Model):
     def __str__(self):
         return self.name
 
+    def save(self, *args, **kwargs):
+        """Save the game and promote waiting reserves into freed seats."""
+        super().save(*args, **kwargs)
+        self.promote_from_reserve()
+
+    def get_absolute_url(self):
+        return reverse('boards:game_detail', args=[self.pk])
+
     def clean(self):
         super().clean()
         session = self.table.session if self.table_id else None
         errors = game_validation_errors(self, session)
         if errors:
             raise ValidationError(errors)
-
-    def get_absolute_url(self):
-        return reverse('boards:game_detail', args=[self.pk])
 
     @property
     def end_datetime(self):
@@ -402,11 +410,6 @@ class Game(models.Model):
             next_player.is_reserve = False
             next_player.save(update_fields=['is_reserve'])
 
-    def save(self, *args, **kwargs):
-        """Save the game and promote waiting reserves into freed seats."""
-        super().save(*args, **kwargs)
-        self.promote_from_reserve()
-
     def _player_name_exists(self, normalized_name):
         return self.players.filter(normalized_name=normalized_name).exists()
 
@@ -459,6 +462,11 @@ class Player(models.Model):
     def __str__(self):
         return self.name
 
+    def save(self, *args, **kwargs):
+        self.name = (self.name or '').strip()
+        self.normalized_name = Game.normalize_player_name(self.name)
+        super().save(*args, **kwargs)
+
     def clean(self):
         super().clean()
         self.normalized_name = Game.normalize_player_name(self.name)
@@ -473,11 +481,6 @@ class Player(models.Model):
                 raise ValidationError({
                     'is_reserve': 'Brak wolnych miejsc. Dodaj gracza na rezerwę.'
                 })
-
-    def save(self, *args, **kwargs):
-        self.name = (self.name or '').strip()
-        self.normalized_name = Game.normalize_player_name(self.name)
-        super().save(*args, **kwargs)
 
 
 def next_table_number(session):

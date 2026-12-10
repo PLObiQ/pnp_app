@@ -1,50 +1,26 @@
-import importlib
-import json
-import os
-import tempfile
-from datetime import date, datetime, time, timedelta
-from io import StringIO
-from pathlib import Path
+from datetime import timedelta
 from unittest.mock import patch
 
-from django.conf import settings
-from django.contrib.auth import get_user_model
 from django.contrib.messages import get_messages
 from django.core.cache import cache
-from django.core.exceptions import ImproperlyConfigured, ValidationError
-from django.core.management import call_command
-from django.core.management.base import CommandError
-from django.db import IntegrityError, connection, transaction
-from django.db.migrations.executor import MigrationExecutor
-from django.test import RequestFactory, TestCase, TransactionTestCase, override_settings
+from django.core.exceptions import ValidationError
+from django.db import connection
+from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
-from config.settings import (
-    env_bool,
-    env_list,
-    proxy_ssl_header,
-    require_secret_key,
-)
-
 from boards.forms import CreateTableForm
-from boards.management.commands import fetch_demo_bgg as fetch_demo_bgg_module
-from boards.management.commands import seed_demo as seed_demo_module
 from boards.models import (
     Event,
     EventSession,
     Game,
     GameTable,
     Player,
-    _local,
-    ensure_spontaneous_tables,
-    promote_reserve_after_player_delete,
 )
-from boards.services.bgg import BggError
-from boards.services.rate_limit import get_client_ip, rate_limit_exceeded
-from boards.views import SIGNUP_RATE_LIMIT, TABLE_RATE_LIMIT
 
 from .helpers import DAY_ONE, DAY_TWO, aware, local_input
+
 
 class SpontaneousTableTests(TestCase):
     def setUp(self):
@@ -557,14 +533,16 @@ class ClosedEventTests(TestCase):
         payload['start_datetime'] = local_input(
             closed_session.start_datetime + timedelta(minutes=1)
         )
-        response = self.client.post(
-            reverse('boards:create_table', args=[event.pk, open_session.pk]),
-            payload,
-        )
+        with self.assertLogs('boards.views', level='INFO') as logs:
+            response = self.client.post(
+                reverse('boards:create_table', args=[event.pk, open_session.pk]),
+                payload,
+            )
 
         self.assertRedirects(
             response, event.get_absolute_url(), fetch_redirect_response=False,
         )
+        self.assertIn('write_attempt_closed_session', logs.output[0])
         self.assertFalse(
             GameTable.objects.filter(session=closed_session, is_spontaneous=False).exists()
         )
@@ -581,3 +559,135 @@ class ClosedEventTests(TestCase):
         self.assertNotContains(response, 'Załóż stolik')
         self.assertNotContains(response, 'Potwierdź zapis')
         self.assertContains(response, 'Zapisy na tę sesję są już zamknięte.')
+
+
+class ViewQueryCountTests(TestCase):
+    def setUp(self):
+        self.event = Event.objects.create(name='Zapytania')
+        self.session = EventSession.objects.create(
+            event=self.event,
+            start_datetime=aware(DAY_ONE, 10),
+            end_datetime=aware(DAY_ONE, 22),
+        )
+        self.table_number = 50
+
+    def _make_game(self, name, player_names=()):
+        table = GameTable.objects.create(
+            session=self.session, table_number=self.table_number,
+        )
+        self.table_number += 1
+        game = Game.objects.create(
+            table=table,
+            name=name,
+            start_datetime=aware(DAY_ONE, 18),
+            length_minutes=60,
+            max_players=10,
+        )
+        for player_name in player_names:
+            game.add_player(player_name)
+        return game
+
+    def _query_count(self, url):
+        with CaptureQueriesContext(connection) as context:
+            response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        return len(context)
+
+    def test_board_query_count_does_not_grow_with_data(self):
+        self._make_game('Pierwsza', ['Ala'])
+        url = reverse('boards:board', args=[self.event.pk])
+        baseline = self._query_count(url)
+
+        for index in range(3):
+            self._make_game(f'Gra {index}', ['Ala', 'Bob', 'Cela'])
+
+        self.assertEqual(self._query_count(url), baseline)
+        self.assertLessEqual(baseline, 10)
+
+    def test_game_detail_query_count_does_not_grow_with_players(self):
+        game = self._make_game('Detal', ['Ala'])
+        url = reverse('boards:game_detail', args=[game.pk])
+        baseline = self._query_count(url)
+
+        for name in ('Bob', 'Cela', 'Dana', 'Ewa'):
+            game.add_player(name)
+
+        self.assertEqual(self._query_count(url), baseline)
+        self.assertLessEqual(baseline, 6)
+
+    def test_create_table_query_count_does_not_grow_with_data(self):
+        url = reverse(
+            'boards:create_table', args=[self.event.pk, self.session.pk],
+        )
+        baseline = self._query_count(url)
+
+        self._make_game('Pierwsza', ['Ala', 'Bob'])
+        self._make_game('Druga', ['Cela', 'Dana', 'Ewa'])
+
+        self.assertEqual(self._query_count(url), baseline)
+        self.assertLessEqual(baseline, 10)
+
+
+class AccessibilityTests(TestCase):
+    def setUp(self):
+        self.event = Event.objects.create(name='Dostępność')
+        self.session = EventSession.objects.create(
+            event=self.event,
+            start_datetime=aware(DAY_ONE, 10),
+            end_datetime=aware(DAY_ONE, 22),
+        )
+        table = GameTable.objects.create(session=self.session, table_number=10)
+        self.game = Game.objects.create(
+            table=table,
+            name='Dostępna gra',
+            start_datetime=aware(DAY_ONE, 18),
+            length_minutes=60,
+            max_players=10,
+        )
+
+    def test_create_table_form_fields_have_labels(self):
+        response = self.client.get(
+            reverse('boards:create_table', args=[self.event.pk, self.session.pk]),
+        )
+
+        for field in (
+            'bgg_query', 'session', 'host_name', 'auto_join', 'name',
+            'start_datetime', 'length_minutes', 'weight', 'min_players',
+            'max_players', 'best_players', 'reservation_threshold', 'comment',
+            'link',
+        ):
+            with self.subTest(field=field):
+                self.assertContains(response, f'for="id_{field}"')
+
+    def test_join_forms_have_labels(self):
+        detail = self.client.get(
+            reverse('boards:game_detail', args=[self.game.pk]),
+        )
+        board = self.client.get(reverse('boards:board', args=[self.event.pk]))
+
+        self.assertContains(detail, 'for="join-name"')
+        self.assertContains(detail, 'for="join-email"')
+        self.assertContains(board, f'for="join-name-{self.game.pk}"')
+        self.assertContains(board, f'for="join-email-{self.game.pk}"')
+
+    def test_invalid_create_table_shows_alert_role(self):
+        response = self.client.post(
+            reverse('boards:create_table', args=[self.event.pk, self.session.pk]),
+            {},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'role="alert"')
+
+    def test_pages_have_single_h1(self):
+        urls = (
+            reverse('boards:index'),
+            reverse('boards:board', args=[self.event.pk]),
+            reverse('boards:game_detail', args=[self.game.pk]),
+            reverse('boards:create_table', args=[self.event.pk, self.session.pk]),
+        )
+
+        for url in urls:
+            with self.subTest(url=url):
+                response = self.client.get(url)
+                self.assertEqual(response.content.decode().count('<h1'), 1)

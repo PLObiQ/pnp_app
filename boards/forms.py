@@ -31,7 +31,9 @@ class CreateTableForm(forms.Form):
     host_name = forms.CharField(
         max_length=120,
         label='Imię lub nick osoby przynoszącej grę',
-        widget=forms.TextInput(attrs={'class': 'input w-full', 'placeholder': 'Twoje imię lub nick'}),
+        widget=forms.TextInput(
+            attrs={'class': 'input w-full', 'placeholder': 'Twoje imię lub nick'},
+        ),
     )
     auto_join = forms.BooleanField(
         required=False,
@@ -100,7 +102,13 @@ class CreateTableForm(forms.Form):
         required=False,
         max_length=GAME_COMMENT_MAX_LENGTH,
         label='Opis',
-        widget=forms.Textarea(attrs={'class': 'textarea w-full', 'rows': 3, 'placeholder': 'Kilka słów o grze i zasadach'}),
+        widget=forms.Textarea(
+            attrs={
+                'class': 'textarea w-full',
+                'rows': 3,
+                'placeholder': 'Kilka słów o grze i zasadach',
+            },
+        ),
     )
     link = forms.URLField(
         required=False,
@@ -176,7 +184,9 @@ class JoinForm(forms.Form):
     name = forms.CharField(
         max_length=120,
         label='Imię lub nick',
-        widget=forms.TextInput(attrs={'class': 'input w-full', 'placeholder': 'Twoje imię lub nick'}),
+        widget=forms.TextInput(
+            attrs={'class': 'input w-full', 'placeholder': 'Twoje imię lub nick'},
+        ),
     )
     email = forms.EmailField(
         required=False,

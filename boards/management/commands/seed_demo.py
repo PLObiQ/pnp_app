@@ -55,6 +55,7 @@ FICTIONAL_GAMES = [
 ]
 
 DEMO_HOSTS = ['Marcin', 'Kuba', 'Ewa', 'Piotr', 'Zosia', 'Tomek']
+SESSION_ONE_GAME_COUNT = 2
 
 
 def _aware(day, value):
@@ -96,14 +97,22 @@ class Command(BaseCommand):
     help = 'Tworzy przykładowe wydarzenie z sesjami, stołami, grami i zapisami.'
 
     def add_arguments(self, parser):
-        parser.add_argument('--reset', action='store_true', help='Usuwa istniejące wydarzenia przed seedowaniem.')
+        parser.add_argument(
+            '--reset',
+            action='store_true',
+            help='Usuwa istniejące wydarzenia przed seedowaniem.',
+        )
 
     def handle(self, *args, **options):
         if options['reset']:
             Event.objects.all().delete()
 
         if Event.objects.exists():
-            self.stdout.write(self.style.WARNING('Wydarzenia już istnieją. Użyj --reset, aby je nadpisać.'))
+            self.stdout.write(
+                self.style.WARNING(
+                    'Wydarzenia już istnieją. Użyj --reset, aby je nadpisać.',
+                )
+            )
             return
 
         today = timezone.localdate() + timedelta(days=1)
@@ -131,11 +140,13 @@ class Command(BaseCommand):
         )
 
         for index, data in enumerate(FICTIONAL_GAMES):
-            session = session_one if index < 2 else session_two
+            session = (
+                session_one if index < SESSION_ONE_GAME_COUNT else session_two
+            )
             self._create_game(session, data, data['players'])
 
-        for index, data in enumerate(bgg_games):
-            data = dict(data)
+        for index, bgg_game in enumerate(bgg_games):
+            data = dict(bgg_game)
             data['host_name'] = DEMO_HOSTS[index % len(DEMO_HOSTS)]
             data['comment'] = 'Gra z importu BoardGameGeek.'
             self._create_game(session_two, data, [data['host_name']])
@@ -149,7 +160,11 @@ class Command(BaseCommand):
                 )
             )
 
-        self.stdout.write(self.style.SUCCESS(f'Utworzono wydarzenie „{event.name}” z 2 sesjami i stołami.'))
+        self.stdout.write(
+            self.style.SUCCESS(
+                f'Utworzono wydarzenie „{event.name}” z 2 sesjami i stołami.',
+            )
+        )
 
     def _create_game(self, session, data, players):
         table = GameTable.objects.create(

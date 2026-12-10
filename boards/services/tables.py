@@ -27,7 +27,7 @@ def _create_table(session, host_name):
     raise TableCreationFailed
 
 
-def create_table_with_game(session, data):
+def create_table_with_game(session: EventSession, data: dict) -> EventSession:
     """Create a table with its game and optionally the host as first player."""
     with transaction.atomic():
         locked_session = EventSession.objects.select_for_update().select_related(

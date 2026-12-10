@@ -1,33 +1,16 @@
-import importlib
 import json
-import os
 import tempfile
-from datetime import date, datetime, time, timedelta
+from datetime import timedelta
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
-from django.conf import settings
-from django.contrib.auth import get_user_model
-from django.contrib.messages import get_messages
-from django.core.cache import cache
-from django.core.exceptions import ImproperlyConfigured, ValidationError
+from django.core.exceptions import ValidationError
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.db import IntegrityError, connection, transaction
-from django.db.migrations.executor import MigrationExecutor
-from django.test import RequestFactory, TestCase, TransactionTestCase, override_settings
-from django.urls import reverse
+from django.test import TestCase
 from django.utils import timezone
 
-from config.settings import (
-    env_bool,
-    env_list,
-    proxy_ssl_header,
-    require_secret_key,
-)
-
-from boards.forms import CreateTableForm
 from boards.management.commands import fetch_demo_bgg as fetch_demo_bgg_module
 from boards.management.commands import seed_demo as seed_demo_module
 from boards.models import (
@@ -36,15 +19,11 @@ from boards.models import (
     Game,
     GameTable,
     Player,
-    _local,
-    ensure_spontaneous_tables,
-    promote_reserve_after_player_delete,
 )
 from boards.services.bgg import BggError
-from boards.services.rate_limit import get_client_ip, rate_limit_exceeded
-from boards.views import SIGNUP_RATE_LIMIT, TABLE_RATE_LIMIT
 
-from .helpers import DAY_ONE, DAY_TWO, aware, local_input
+from .helpers import DAY_ONE, aware
+
 
 class SeedDemoCommandTests(TestCase):
     def setUp(self):
@@ -72,7 +51,12 @@ class SeedDemoCommandTests(TestCase):
         event = Event.objects.get(name=seed_demo_module.DEMO_EVENT_NAME)
         self.assertIn('seed_bgg_games.json', output.getvalue())
         self.assertEqual(errors.getvalue(), '')
-        self.assertEqual(GameTable.objects.filter(session__event=event).filter(is_spontaneous=False).count(), 3)
+        self.assertEqual(
+            GameTable.objects.filter(
+                session__event=event,
+            ).filter(is_spontaneous=False).count(),
+            3,
+        )
         self.assertFalse(Game.objects.filter(bgg_id__isnull=False).exists())
         self.assertTrue(
             Game.objects.filter(bgg_id__isnull=True, thumbnail='', link='').exists()
@@ -131,7 +115,12 @@ class SeedDemoCommandTests(TestCase):
 
         event = Event.objects.get(name=seed_demo_module.DEMO_EVENT_NAME)
         self.assertEqual(errors.getvalue(), '')
-        self.assertEqual(GameTable.objects.filter(session__event=event).filter(is_spontaneous=False).count(), 5)
+        self.assertEqual(
+            GameTable.objects.filter(
+                session__event=event,
+            ).filter(is_spontaneous=False).count(),
+            5,
+        )
         bgg_game = Game.objects.get(bgg_id=101)
         self.assertEqual(bgg_game.name, 'Gra z BGG')
         self.assertEqual(bgg_game.reservation_threshold, 4)
@@ -146,10 +135,19 @@ class SeedDemoCommandTests(TestCase):
         self.assertIsNone(sparse_game.reservation_threshold)
         self.assertEqual(sparse_game.weight, 1)
 
-        counts = (GameTable.objects.filter(session__event=event).count(), Game.objects.count())
+        counts = (
+            GameTable.objects.filter(session__event=event).count(),
+            Game.objects.count(),
+        )
         second_output, _ = self.seed()
         self.assertIn('Wydarzenia już istnieją', second_output.getvalue())
-        self.assertEqual((GameTable.objects.filter(session__event=event).count(), Game.objects.count()), counts)
+        self.assertEqual(
+            (
+                GameTable.objects.filter(session__event=event).count(),
+                Game.objects.count(),
+            ),
+            counts,
+        )
 
     def test_seed_reports_invalid_bgg_entry_without_values(self):
         self.write_bgg_file([
@@ -337,9 +335,8 @@ class FetchDemoBggCommandTests(TestCase):
         with patch.object(
             fetch_demo_bgg_module, 'fetch_game',
             side_effect=BggError('Nie znaleziono gry.'),
-        ):
-            with self.assertRaisesMessage(CommandError, 'Nie znaleziono gry.'):
-                call_command('fetch_demo_bgg', '301', stdout=StringIO())
+        ), self.assertRaisesMessage(CommandError, 'Nie znaleziono gry.'):
+            call_command('fetch_demo_bgg', '301', stdout=StringIO())
 
     def test_fetch_drops_entry_without_bgg_id(self):
         fetched = {'bgg_id': None, 'name': 'Gra bez ID'}

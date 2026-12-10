@@ -37,7 +37,7 @@
               </label>
               {{ form.bgg_query }}
               {% if form.bgg_query.errors %}
-                <p class="text-xs text-error">{{ form.bgg_query.errors|striptags }}</p>
+                <p role="alert" class="text-xs text-error">{{ form.bgg_query.errors|striptags }}</p>
               {% endif %}
             </div>
             <button
@@ -69,7 +69,7 @@
               <div>
                 <label class="font-semibold" for="{{ field.id_for_label }}">{{ field.label }}</label>
                 {% if field.errors %}
-                  <p class="text-xs text-error">{{ field.errors|striptags }}</p>
+                  <p role="alert" class="text-xs text-error">{{ field.errors|striptags }}</p>
                 {% endif %}
               </div>
             </div>
@@ -80,10 +80,10 @@
               </label>
               {{ field }}
               {% if field.help_text %}
-                <p class="text-xs text-base-content/60">{{ field.help_text }}</p>
+                <p class="text-xs text-base-content/70">{{ field.help_text }}</p>
               {% endif %}
               {% if field.errors %}
-                <p class="text-xs text-error">{{ field.errors|striptags }}</p>
+                <p role="alert" class="text-xs text-error">{{ field.errors|striptags }}</p>
               {% endif %}
               <p class="hidden text-xs text-warning" data-bgg-feedback="{{ field.name }}"></p>
             </div>

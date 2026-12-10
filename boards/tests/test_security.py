@@ -1,50 +1,37 @@
-import importlib
-import json
 import os
 import tempfile
-from datetime import date, datetime, time, timedelta
-from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
 from django.conf import settings
-from django.contrib.auth import get_user_model
-from django.contrib.messages import get_messages
 from django.core.cache import cache
-from django.core.exceptions import ImproperlyConfigured, ValidationError
+from django.core.exceptions import ImproperlyConfigured
 from django.core.management import call_command
-from django.core.management.base import CommandError
-from django.db import IntegrityError, connection, transaction
-from django.db.migrations.executor import MigrationExecutor
-from django.test import RequestFactory, TestCase, TransactionTestCase, override_settings
+from django.test import Client, RequestFactory, TestCase, override_settings
 from django.urls import reverse
-from django.utils import timezone
 
-from config.settings import (
-    env_bool,
-    env_list,
-    proxy_ssl_header,
-    require_secret_key,
-)
-
-from boards.forms import CreateTableForm
-from boards.management.commands import fetch_demo_bgg as fetch_demo_bgg_module
-from boards.management.commands import seed_demo as seed_demo_module
 from boards.models import (
     Event,
     EventSession,
     Game,
     GameTable,
-    Player,
-    _local,
-    ensure_spontaneous_tables,
-    promote_reserve_after_player_delete,
 )
-from boards.services.bgg import BggError
 from boards.services.rate_limit import get_client_ip, rate_limit_exceeded
 from boards.views import SIGNUP_RATE_LIMIT, TABLE_RATE_LIMIT
+from config import asgi, wsgi
+from config.settings import (
+    DEFAULT_ALLOWED_HOSTS,
+    env_bool,
+    env_list,
+    proxy_ssl_header,
+    require_secret_key,
+    secret_key_is_strong,
+    secure_ssl_redirect,
+    staticfiles_storage_backend,
+)
 
-from .helpers import DAY_ONE, DAY_TWO, aware, local_input
+from .helpers import DAY_ONE, aware, local_input
+
 
 class RateLimitTests(TestCase):
     def setUp(self):
@@ -169,10 +156,12 @@ class RateLimitTests(TestCase):
         for name in ('Ala', 'Bob'):
             self.client.post(self.join_url, {'name': name})
 
-        response = self.client.post(self.join_url, {'name': 'Cela'}, follow=True)
+        with self.assertLogs('boards.services.rate_limit', level='WARNING') as logs:
+            response = self.client.post(self.join_url, {'name': 'Cela'}, follow=True)
 
         self.assertEqual(self.game.players.count(), 2)
         self.assertContains(response, 'Zbyt wiele zapisów')
+        self.assertIn('rate_limit_exceeded', logs.output[0])
 
     @patch('boards.views.TABLE_RATE_LIMIT', TABLE_RATE_LIMIT._replace(max=1))
     def test_table_creation_rate_limit(self):
@@ -204,7 +193,39 @@ class SecurityConfigurationTests(TestCase):
         )
         self.assertIsInstance(settings.SECURE_SSL_REDIRECT, bool)
         self.assertGreaterEqual(settings.SECURE_HSTS_SECONDS, 0)
-        self.assertIn('localhost', settings.ALLOWED_HOSTS)
+        self.assertIn('localhost', DEFAULT_ALLOWED_HOSTS)
+        self.assertIn('127.0.0.1', DEFAULT_ALLOWED_HOSTS)
+
+    def test_secure_ssl_redirect_default_depends_on_debug(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertTrue(secure_ssl_redirect(False))
+            self.assertFalse(secure_ssl_redirect(True))
+
+    def test_secure_ssl_redirect_env_override(self):
+        with patch.dict(os.environ, {'DJANGO_SECURE_SSL_REDIRECT': 'False'}):
+            self.assertFalse(secure_ssl_redirect(False))
+            self.assertFalse(secure_ssl_redirect(True))
+        with patch.dict(os.environ, {'DJANGO_SECURE_SSL_REDIRECT': 'True'}):
+            self.assertTrue(secure_ssl_redirect(False))
+            self.assertTrue(secure_ssl_redirect(True))
+
+    def test_require_secret_key_rejects_weak_production_keys(self):
+        weak_keys = (
+            'short',
+            'a' * 60,
+            'django-insecure-' + 'abcdefghij' * 5,
+        )
+        for key in weak_keys:
+            with self.subTest(key=key), patch.dict(
+                os.environ, {'DJANGO_SECRET_KEY': key},
+            ), self.assertRaises(ImproperlyConfigured):
+                require_secret_key(debug=False)
+
+    def test_require_secret_key_accepts_strong_production_key(self):
+        key = 'abcde' * 10
+        with patch.dict(os.environ, {'DJANGO_SECRET_KEY': key}):
+            self.assertTrue(secret_key_is_strong(key))
+            self.assertEqual(require_secret_key(debug=False), key)
 
     @override_settings(
         SECURE_PROXY_SSL_HEADER=('HTTP_X_FORWARDED_PROTO', 'https'),
@@ -233,9 +254,10 @@ class SecurityConfigurationTests(TestCase):
     def test_require_secret_key_returns_value_or_raises(self):
         with patch.dict(os.environ, {'DJANGO_SECRET_KEY': 'secret'}):
             self.assertEqual(require_secret_key(), 'secret')
-        with patch.dict(os.environ, {'DJANGO_SECRET_KEY': ''}):
-            with self.assertRaises(ImproperlyConfigured):
-                require_secret_key()
+        with patch.dict(os.environ, {'DJANGO_SECRET_KEY': ''}), self.assertRaises(
+            ImproperlyConfigured,
+        ):
+            require_secret_key()
 
     def test_proxy_ssl_header_depends_on_flag(self):
         with patch.dict(os.environ, {'DJANGO_SECURE_PROXY_SSL_HEADER': 'True'}):
@@ -246,8 +268,6 @@ class SecurityConfigurationTests(TestCase):
             self.assertIsNone(proxy_ssl_header())
 
     def test_asgi_and_wsgi_applications_exist(self):
-        from config import asgi, wsgi
-
         self.assertIsNotNone(asgi.application)
         self.assertIsNotNone(wsgi.application)
 
@@ -320,3 +340,52 @@ class EmailPrivacyTests(TestCase):
         self.assertContains(
             detail_response, 'Opcjonalnie. Adres widzi tylko organizator.',
         )
+
+
+class StaticFilesProductionTests(TestCase):
+    def test_storage_backend_depends_on_debug(self):
+        self.assertEqual(
+            staticfiles_storage_backend(False),
+            'whitenoise.storage.CompressedManifestStaticFilesStorage',
+        )
+        self.assertEqual(
+            staticfiles_storage_backend(True),
+            'django.contrib.staticfiles.storage.StaticFilesStorage',
+        )
+
+    def test_collected_static_file_is_served_with_debug_false(self):
+        with tempfile.TemporaryDirectory() as static_root, override_settings(
+            DEBUG=False,
+            STATIC_ROOT=Path(static_root),
+            SECURE_SSL_REDIRECT=False,
+        ):
+            call_command(
+                'collectstatic', interactive=False, verbosity=0, clear=True,
+            )
+            response = Client().get('/static/boards/tailwind.css')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('Content-Security-Policy', response.headers)
+        self.assertIn("default-src 'self'", response.headers['Content-Security-Policy'])
+
+
+class ErrorPagesTests(TestCase):
+    @override_settings(DEBUG=False, SECURE_SSL_REDIRECT=False)
+    def test_404_uses_custom_polish_template(self):
+        response = self.client.get('/nie-ma-takiej-strony/')
+
+        self.assertEqual(response.status_code, 404)
+        self.assertContains(response, 'Nie znaleziono strony', status_code=404)
+        self.assertContains(response, 'Wróć do wydarzeń', status_code=404)
+
+    @override_settings(DEBUG=False, SECURE_SSL_REDIRECT=False)
+    def test_500_uses_custom_polish_template_without_database(self):
+        client = Client(raise_request_exception=False)
+        with patch('boards.views.render', side_effect=RuntimeError('boom')), self.assertLogs(
+            'django.request', level='ERROR',
+        ):
+            response = client.get(reverse('boards:index'))
+
+        self.assertEqual(response.status_code, 500)
+        self.assertContains(response, 'Coś poszło nie tak', status_code=500)
+        self.assertContains(response, 'href="/"', status_code=500)

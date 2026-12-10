@@ -19,7 +19,7 @@
   --color-base-300: #f6e7c9;
   --color-base-content: #14330a;
 
-  --color-primary: #fc571f;
+  --color-primary: #c2410c;
   --color-primary-content: #fffdf7;
 
   --color-secondary: #005155;
@@ -34,13 +34,13 @@
   --color-info: #0c716c;
   --color-info-content: #f2fbf9;
 
-  --color-success: #478e00;
+  --color-success: #3f7f00;
   --color-success-content: #f7ffe9;
 
   --color-warning: #fea800;
   --color-warning-content: #0c4a00;
 
-  --color-error: #fb3900;
+  --color-error: #d52d00;
   --color-error-content: #fff5f0;
 
   --radius-selector: 0.75rem;
@@ -62,7 +62,7 @@
   --color-base-300: #f6e7c9;
   --color-base-content: #14330a;
 
-  --color-primary: #fc571f;
+  --color-primary: #c2410c;
   --color-primary-content: #fffdf7;
   --color-secondary: #005155;
   --color-secondary-content: #f2fbf9;
@@ -72,11 +72,11 @@
   --color-neutral-content: #fff6e6;
   --color-info: #0c716c;
   --color-info-content: #f2fbf9;
-  --color-success: #478e00;
+  --color-success: #3f7f00;
   --color-success-content: #f7ffe9;
   --color-warning: #fea800;
   --color-warning-content: #0c4a00;
-  --color-error: #fb3900;
+  --color-error: #d52d00;
   --color-error-content: #fff5f0;
 }
 
@@ -102,6 +102,11 @@
   background-image:
     radial-gradient(ellipse 60% 70% at 0% 0%, rgba(254, 168, 0, 0.25), transparent 60%),
     radial-gradient(ellipse 50% 60% at 100% 100%, rgba(71, 142, 0, 0.35), transparent 60%);
+}
+
+:where(a, button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 
 @media (min-width: 48rem) {

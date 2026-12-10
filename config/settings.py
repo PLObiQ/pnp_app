@@ -17,6 +17,8 @@ from pathlib import Path
 from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
+from config.middleware import add_csp_header
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -39,14 +41,36 @@ def env_list(name, default=None):
     return [item.strip() for item in value.split(',') if item.strip()]
 
 
-def require_secret_key():
+SECRET_KEY_MIN_LENGTH = 50
+SECRET_KEY_MIN_UNIQUE_CHARS = 5
+
+
+def secret_key_is_strong(value):
+    return (
+        len(value) >= SECRET_KEY_MIN_LENGTH
+        and len(set(value)) >= SECRET_KEY_MIN_UNIQUE_CHARS
+        and not value.startswith('django-insecure-')
+    )
+
+
+def require_secret_key(debug=True):
     value = os.getenv('DJANGO_SECRET_KEY')
     if not value:
         raise ImproperlyConfigured(
             'DJANGO_SECRET_KEY is not set. Add it to your .env file or environment '
             '(see .env.example).'
         )
+    if not debug and not secret_key_is_strong(value):
+        raise ImproperlyConfigured(
+            'DJANGO_SECRET_KEY is too weak for production. Use a random value of at '
+            'least 50 characters with multiple distinct characters that does not start '
+            'with "django-insecure-" (see .env.example).'
+        )
     return value
+
+
+def secure_ssl_redirect(debug):
+    return env_bool('DJANGO_SECURE_SSL_REDIRECT', default=not debug)
 
 
 def proxy_ssl_header():
@@ -58,19 +82,20 @@ def proxy_ssl_header():
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = require_secret_key()
-
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = env_bool('DJANGO_DEBUG')
 
+# SECURITY WARNING: keep the secret key used in production secret!
+SECRET_KEY = require_secret_key(debug=DEBUG)
+
+DEFAULT_ALLOWED_HOSTS = ['localhost', '127.0.0.1']
 
 ALLOWED_HOSTS = env_list(
     'DJANGO_ALLOWED_HOSTS',
-    default=['localhost', '127.0.0.1', '0.0.0.0'],
+    default=DEFAULT_ALLOWED_HOSTS,
 )
 
-SECURE_SSL_REDIRECT = env_bool('DJANGO_SECURE_SSL_REDIRECT')
+SECURE_SSL_REDIRECT = secure_ssl_redirect(DEBUG)
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
 SECURE_HSTS_SECONDS = int(os.getenv('DJANGO_SECURE_HSTS_SECONDS', '0'))
@@ -107,6 +132,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',
     'config.middleware.ContentSecurityPolicyMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -133,7 +159,7 @@ ROOT_URLCONF = 'config.urls'
 TEMPLATES = [
     {
         'BACKEND': 'django.template.backends.django.DjangoTemplates',
-        'DIRS': [],
+        'DIRS': [BASE_DIR / 'templates'],
         'APP_DIRS': True,
         'OPTIONS': {
             'context_processors': [
@@ -194,6 +220,24 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/5.2/howto/static-files/
 
 STATIC_URL = 'static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'
+WHITENOISE_ADD_HEADERS_FUNCTION = add_csp_header
+
+
+def staticfiles_storage_backend(debug):
+    if debug:
+        return 'django.contrib.staticfiles.storage.StaticFilesStorage'
+    return 'whitenoise.storage.CompressedManifestStaticFilesStorage'
+
+
+STORAGES = {
+    'default': {
+        'BACKEND': 'django.core.files.storage.FileSystemStorage',
+    },
+    'staticfiles': {
+        'BACKEND': staticfiles_storage_backend(DEBUG),
+    },
+}
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field

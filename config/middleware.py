@@ -12,6 +12,10 @@ CSP = (
 )
 
 
+def add_csp_header(headers, path, url):
+    headers['Content-Security-Policy'] = CSP
+
+
 class ContentSecurityPolicyMiddleware:
     def __init__(self, get_response):
         self.get_response = get_response

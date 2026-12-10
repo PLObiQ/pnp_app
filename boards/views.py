@@ -1,3 +1,4 @@
+import logging
 from collections import namedtuple
 from itertools import groupby
 
@@ -17,6 +18,8 @@ from .models import Event, EventSession, Game, GameTable, Player
 from .services.bgg import BggError, fetch_game, get_cached_game, parse_bgg_id
 from .services.rate_limit import rate_limit_exceeded
 from .services.tables import SessionClosed, TableCreationFailed, create_table_with_game
+
+logger = logging.getLogger(__name__)
 
 RateLimit = namedtuple('RateLimit', 'key_prefix max window_seconds')
 
@@ -40,6 +43,7 @@ def _bgg_rate_limit_exceeded(request):
 def _session_closed_redirect(request, is_closed, next_url):
     if not is_closed:
         return None
+    logger.info('write_attempt_closed_session path=%s', request.path)
     messages.error(request, SESSION_CLOSED_MESSAGE)
     return redirect(next_url)
 
@@ -181,6 +185,7 @@ def fetch_bgg_game(request):
             )
         data = fetch_game(raw_query)
     except BggError as exc:
+        logger.warning('bgg_request_failed status=%s', exc.status)
         return JsonResponse({'error': exc.message}, status=exc.status)
     return JsonResponse(data)
 
@@ -207,7 +212,10 @@ def join(request, game_id):
     fallback = game.get_absolute_url()
     next_url = _safe_next(request, fallback)
     if game.table.is_spontaneous:
-        messages.error(request, 'Ten stolik jest przeznaczony na granie spontaniczne — nie ma zapisów.')
+        messages.error(
+            request,
+            'Ten stolik jest przeznaczony na granie spontaniczne — nie ma zapisów.',
+        )
         return redirect(next_url)
     if game.is_closed:
         return _session_closed_redirect(request, True, next_url)

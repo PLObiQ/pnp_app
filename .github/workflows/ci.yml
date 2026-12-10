@@ -8,8 +8,9 @@ jobs:
   test:
     runs-on: ubuntu-latest
     env:
-      DJANGO_SECRET_KEY: ci-test-secret-key
+      DJANGO_SECRET_KEY: "ci-only-4f8b2c1e7d9a6b3f0c5e8d2a7b4f1c6e9d3a8b5f2c7e0d4a1b6f9c3e8d5a2b7f"
       DJANGO_DEBUG: "False"
+      DJANGO_SECURE_SSL_REDIRECT: "False"
 
     steps:
       - uses: actions/checkout@v4
@@ -24,11 +25,25 @@ jobs:
           node-version: "24"
           cache: npm
 
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Check compiled CSS is current
+        run: |
+          npm run build
+          git diff --exit-code boards/static/boards/tailwind.css
+
       - name: Run JavaScript tests
         run: npm test
 
+      - name: Audit Node dependencies
+        run: npm audit --audit-level=high
+
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
+
+      - name: Lint
+        run: ruff check .
 
       - name: Check migrations
         run: python manage.py makemigrations --check --dry-run
@@ -37,6 +52,11 @@ jobs:
         run: |
           coverage run manage.py test
           coverage report
+
+      - name: Check production configuration
+        env:
+          DJANGO_SECURE_SSL_REDIRECT: "True"
+        run: python manage.py check --deploy
 
       - name: Audit dependencies
         run: |

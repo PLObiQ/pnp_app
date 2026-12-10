@@ -1,8 +1,9 @@
+import logging
 import os
 import re
-import socket
 import time
 import xml.etree.ElementTree as ET
+from http import HTTPStatus
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -29,6 +30,7 @@ BGG_GAME_PATH = re.compile(r'^/boardgame/(\d+)(?:/[^/]+)?/?$')
 BGG_CACHE_KEY_PREFIX = 'bgg_game_'
 BGG_CACHE_TTL_SECONDS = 24 * 60 * 60
 
+logger = logging.getLogger(__name__)
 cache = caches[settings.BGG_CACHE_ALIAS]
 
 
@@ -81,7 +83,7 @@ def _host_matches(hostname, domains):
     )
 
 
-def sanitize_bgg_image_url(value):
+def sanitize_bgg_image_url(value: str) -> str:
     if not value:
         return ''
     value = value.strip()
@@ -103,7 +105,10 @@ def _read_limited(response):
             if int(content_length) > MAX_XML_BYTES:
                 raise BggError('Odpowiedź BoardGameGeek jest zbyt duża.', status=502)
         except ValueError:
-            pass
+            logger.warning(
+                'BoardGameGeek returned an invalid Content-Length header.',
+                exc_info=True,
+            )
 
     chunks = []
     total = 0
@@ -118,7 +123,7 @@ def _read_limited(response):
     return b''.join(chunks)
 
 
-def parse_bgg_id(raw_value):
+def parse_bgg_id(raw_value: str) -> int:
     value = (raw_value or '').strip()
     if not value:
         raise BggValidationError('Podaj ID lub URL gry z BoardGameGeek.')
@@ -159,41 +164,65 @@ def _request_xml(bgg_id, token):
     }
     last_attempt = MAX_ATTEMPTS - 1
     for attempt in range(MAX_ATTEMPTS):
-        request = Request(request_url, headers=headers)
+        request = Request(request_url, headers=headers)  # noqa: S310 - fixed https URL
         try:
             with _open_url(request) as response:
                 status = getattr(response, 'status', 200)
-                body = _read_limited(response) if status == 200 else b''
+                body = _read_limited(response) if status == HTTPStatus.OK else b''
         except HTTPError as exc:
             status = exc.code
             body = b''
             try:
                 exc.close()
             except Exception:
-                pass
-        except (URLError, TimeoutError, socket.timeout):
+                logger.warning(
+                    'Failed to close BoardGameGeek HTTP error response.',
+                    exc_info=True,
+                )
+        except (URLError, TimeoutError) as exc:
             if attempt < last_attempt:
                 time.sleep(RETRY_DELAY_SECONDS * (attempt + 1))
                 continue
-            raise BggError('Nie udało się połączyć z BoardGameGeek. Spróbuj ponownie później.', status=503)
+            raise BggError(
+                'Nie udało się połączyć z BoardGameGeek. Spróbuj ponownie później.',
+                status=503,
+            ) from exc
 
-        if status == 200:
+        if status == HTTPStatus.OK:
             return body
-        if status == 202:
+        if status == HTTPStatus.ACCEPTED:
             if attempt < last_attempt:
                 time.sleep(RETRY_DELAY_SECONDS * (attempt + 1))
                 continue
-            raise BggError('BoardGameGeek nadal przetwarza zapytanie. Spróbuj ponownie później.', status=503)
-        if status in (401, 403):
-            raise BggError('BoardGameGeek odrzuciło autoryzację. Sprawdź konfigurację BGG_API_TOKEN.', status=502)
-        if status == 404:
-            raise BggError('Nie znaleziono gry o podanym ID w BoardGameGeek.', status=404)
-        if status in (500, 503):
+            raise BggError(
+                'BoardGameGeek nadal przetwarza zapytanie. Spróbuj ponownie później.',
+                status=503,
+            )
+        if status in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN):
+            raise BggError(
+                'BoardGameGeek odrzuciło autoryzację. Sprawdź konfigurację BGG_API_TOKEN.',
+                status=502,
+            )
+        if status == HTTPStatus.NOT_FOUND:
+            raise BggError(
+                'Nie znaleziono gry o podanym ID w BoardGameGeek.',
+                status=404,
+            )
+        if status in (
+            HTTPStatus.INTERNAL_SERVER_ERROR,
+            HTTPStatus.SERVICE_UNAVAILABLE,
+        ):
             if attempt < last_attempt:
                 time.sleep(RETRY_DELAY_SECONDS * (attempt + 1))
                 continue
-            raise BggError('BoardGameGeek jest chwilowo niedostępne. Spróbuj ponownie później.', status=503)
-        raise BggError(f'BoardGameGeek zwróciło nieoczekiwany status HTTP {status}.', status=502)
+            raise BggError(
+                'BoardGameGeek jest chwilowo niedostępne. Spróbuj ponownie później.',
+                status=503,
+            )
+        raise BggError(
+            f'BoardGameGeek zwróciło nieoczekiwany status HTTP {status}.',
+            status=502,
+        )
 
     raise BggError('Nie udało się pobrać danych z BoardGameGeek.', status=503)
 
@@ -274,7 +303,7 @@ def _parse_game(xml_body, requested_id):
         raise BggError('BoardGameGeek zwróciło niedozwoloną strukturę XML.', status=502)
 
     try:
-        root = ET.fromstring(xml_body)
+        root = ET.fromstring(xml_body)  # noqa: S314 - DOCTYPE/ENTITY rejected, size limited
     except ET.ParseError as exc:
         raise BggError('BoardGameGeek zwróciło niepoprawne dane XML.', status=502) from exc
 
@@ -311,10 +340,11 @@ def _cache_key(bgg_id):
     return f'{BGG_CACHE_KEY_PREFIX}{bgg_id}'
 
 
-def get_cached_game(bgg_id):
+def get_cached_game(bgg_id: int) -> dict | None:
     try:
         value = cache.get(_cache_key(bgg_id))
     except Exception:
+        logger.warning('Failed to read BGG game data from cache.', exc_info=True)
         return None
     return value if isinstance(value, dict) else None
 
@@ -323,10 +353,10 @@ def _cache_game(bgg_id, data):
     try:
         cache.set(_cache_key(bgg_id), data, BGG_CACHE_TTL_SECONDS)
     except Exception:
-        pass
+        logger.warning('Failed to store BGG game data in cache.', exc_info=True)
 
 
-def fetch_game(raw_value, token=None):
+def fetch_game(raw_value: str, token: str | None = None) -> dict:
     bgg_id = parse_bgg_id(raw_value)
     cached = get_cached_game(bgg_id)
     if cached is not None:

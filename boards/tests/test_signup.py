@@ -1,50 +1,21 @@
-import importlib
-import json
-import os
-import tempfile
-from datetime import date, datetime, time, timedelta
-from io import StringIO
-from pathlib import Path
 from unittest.mock import patch
 
-from django.conf import settings
-from django.contrib.auth import get_user_model
-from django.contrib.messages import get_messages
 from django.core.cache import cache
-from django.core.exceptions import ImproperlyConfigured, ValidationError
-from django.core.management import call_command
-from django.core.management.base import CommandError
-from django.db import IntegrityError, connection, transaction
-from django.db.migrations.executor import MigrationExecutor
-from django.test import RequestFactory, TestCase, TransactionTestCase, override_settings
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
+from django.test import TestCase
 from django.urls import reverse
-from django.utils import timezone
 
-from config.settings import (
-    env_bool,
-    env_list,
-    proxy_ssl_header,
-    require_secret_key,
-)
-
-from boards.forms import CreateTableForm
-from boards.management.commands import fetch_demo_bgg as fetch_demo_bgg_module
-from boards.management.commands import seed_demo as seed_demo_module
 from boards.models import (
     Event,
     EventSession,
     Game,
     GameTable,
     Player,
-    _local,
-    ensure_spontaneous_tables,
-    promote_reserve_after_player_delete,
 )
-from boards.services.bgg import BggError
-from boards.services.rate_limit import get_client_ip, rate_limit_exceeded
-from boards.views import SIGNUP_RATE_LIMIT, TABLE_RATE_LIMIT
 
-from .helpers import DAY_ONE, DAY_TWO, aware, local_input
+from .helpers import DAY_ONE, DAY_TWO, aware
+
 
 class GameSignupTests(TestCase):
     def setUp(self):
@@ -230,9 +201,8 @@ class GameSignupTests(TestCase):
 
     def test_duplicate_name_is_rejected_by_database_constraint(self):
         Player.objects.create(game=self.game, name='Ala')
-        with self.assertRaises(IntegrityError):
-            with transaction.atomic():
-                Player.objects.create(game=self.game, name='aLA')
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Player.objects.create(game=self.game, name='aLA')
 
     def test_join_view_rejects_duplicate_name(self):
         self.game.add_player('Ala')

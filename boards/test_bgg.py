@@ -2,8 +2,8 @@ import pathlib
 import xml.etree.ElementTree as ET
 from datetime import datetime
 from io import BytesIO
-from urllib.error import HTTPError, URLError
 from unittest.mock import Mock, patch
+from urllib.error import HTTPError, URLError
 
 from django.contrib.staticfiles import finders
 from django.core.cache import cache
@@ -15,6 +15,9 @@ from boards.models import Event, EventSession, Game, GameTable
 from boards.services import bgg
 from boards.views import BGG_RATE_LIMIT
 
+
+def trusted_xml(value):
+    return ET.XML(value)
 
 BGG_XML = b'''<?xml version="1.0" encoding="utf-8"?>
 <items termsofuse="https://boardgamegeek.com/xmlapi/termsofuse">
@@ -158,6 +161,12 @@ class ParseBggIdTests(SimpleTestCase):
         with self.assertRaises(bgg.BggValidationError):
             bgg.parse_bgg_id('https://boardgamegeek.com/boardgame/0/')
 
+    def test_rejects_non_http_scheme(self):
+        with self.assertRaises(bgg.BggValidationError):
+            bgg.parse_bgg_id('file:///etc/passwd')
+        with self.assertRaises(bgg.BggValidationError):
+            bgg.parse_bgg_id('file://boardgamegeek.com/boardgame/1/')
+
 
 class BggImageUrlTests(SimpleTestCase):
     def test_accepts_official_https_hosts(self):
@@ -171,12 +180,28 @@ class BggImageUrlTests(SimpleTestCase):
         )
 
     def test_rejects_non_https_or_foreign_hosts(self):
-        self.assertEqual(bgg.sanitize_bgg_image_url('http://cf.geekdo-images.com/a.jpg'), '')
-        self.assertEqual(bgg.sanitize_bgg_image_url('https://evil.example/a.jpg'), '')
-        self.assertEqual(bgg.sanitize_bgg_image_url('https://cf.geekdo-images.com.evil.example/a.jpg'), '')
+        self.assertEqual(
+            bgg.sanitize_bgg_image_url('http://cf.geekdo-images.com/a.jpg'),
+            '',
+        )
+        self.assertEqual(
+            bgg.sanitize_bgg_image_url('https://evil.example/a.jpg'),
+            '',
+        )
+        self.assertEqual(
+            bgg.sanitize_bgg_image_url(
+                'https://cf.geekdo-images.com.evil.example/a.jpg',
+            ),
+            '',
+        )
 
     def test_rejects_credentials_and_empty_values(self):
-        self.assertEqual(bgg.sanitize_bgg_image_url('https://user:pass@cf.geekdo-images.com/a.jpg'), '')
+        self.assertEqual(
+            bgg.sanitize_bgg_image_url(
+                'https://user:pass@cf.geekdo-images.com/a.jpg',
+            ),
+            '',
+        )
         self.assertEqual(bgg.sanitize_bgg_image_url(''), '')
         self.assertEqual(bgg.sanitize_bgg_image_url(None), '')
 
@@ -216,12 +241,12 @@ class BggHelpersTests(SimpleTestCase):
         mock_open.assert_called_once_with(request, timeout=bgg.REQUEST_TIMEOUT)
 
     def test_node_value_reads_text_and_handles_missing_value(self):
-        self.assertEqual(bgg._node_value(ET.fromstring('<x>abc</x>')), 'abc')
-        self.assertIsNone(bgg._node_value(ET.fromstring('<x></x>')))
+        self.assertEqual(bgg._node_value(trusted_xml('<x>abc</x>')), 'abc')
+        self.assertIsNone(bgg._node_value(trusted_xml('<x></x>')))
         self.assertIsNone(bgg._node_value(None))
 
     def test_numeric_nodes_return_none_for_invalid_values(self):
-        item = ET.fromstring(
+        item = trusted_xml(
             '<item><minplayers value="abc"/>'
             '<averageweight value="abc"/></item>',
         )
@@ -230,17 +255,17 @@ class BggHelpersTests(SimpleTestCase):
         self.assertIsNone(bgg._float_node(item, 'averageweight'))
 
     def test_primary_name_skips_non_primary_and_falls_back(self):
-        mixed = ET.fromstring(
+        mixed = trusted_xml(
             '<item><name type="alternate" value="Alt"/>'
             '<name type="primary" value="Główna"/></item>',
         )
-        fallback = ET.fromstring(
+        fallback = trusted_xml(
             '<item><name type="alternate" value="Alt"/></item>',
         )
-        second_value = ET.fromstring(
+        second_value = trusted_xml(
             '<item><name type="alternate"/><name type="alternate" value="Alt"/></item>',
         )
-        empty = ET.fromstring('<item><name type="alternate"/></item>')
+        empty = trusted_xml('<item><name type="alternate"/></item>')
 
         self.assertEqual(bgg._primary_name(mixed), 'Główna')
         self.assertEqual(bgg._primary_name(fallback), 'Alt')
@@ -248,7 +273,7 @@ class BggHelpersTests(SimpleTestCase):
         self.assertEqual(bgg._primary_name(empty), '')
 
     def test_best_players_skips_invalid_counts_and_votes(self):
-        item = ET.fromstring(
+        item = trusted_xml(
             '<item><poll name="suggested_numplayers">'
             '<results numplayers="all"><result value="Best" numvotes="1"/></results>'
             '<results numplayers="2"><result value="Best" numvotes="abc"/></results>'
@@ -269,15 +294,40 @@ class BggHelpersTests(SimpleTestCase):
         )
         self.assertEqual(data['bgg_id'], 77)
 
+    def test_parse_game_rejects_billion_laughs_payload(self):
+        payload = (
+            b'<?xml version="1.0"?>'
+            b'<!DOCTYPE lolz [<!ENTITY lol "lol">]>'
+            b'<item id="1"><name type="primary" value="&lol;"/></item>'
+        )
+
+        with self.assertRaises(bgg.BggError) as context:
+            bgg._parse_game(payload, 1)
+
+        self.assertEqual(context.exception.status, 502)
+
+    def test_parse_game_rejects_external_entity_payload(self):
+        payload = (
+            b'<?xml version="1.0"?>'
+            b'<!DOCTYPE data [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>'
+            b'<item id="1"><name type="primary" value="&xxe;"/></item>'
+        )
+
+        with self.assertRaises(bgg.BggError) as context:
+            bgg._parse_game(payload, 1)
+
+        self.assertEqual(context.exception.status, 502)
+
 
 class FetchGameTests(SimpleTestCase):
     def setUp(self):
         cache.clear()
 
     def test_missing_token_raises_configuration_error(self):
-        with patch.dict('os.environ', {'BGG_API_TOKEN': ''}):
-            with self.assertRaises(bgg.BggConfigurationError):
-                bgg.fetch_game('459928')
+        with patch.dict('os.environ', {'BGG_API_TOKEN': ''}), self.assertRaises(
+            bgg.BggConfigurationError,
+        ):
+            bgg.fetch_game('459928')
 
     @patch('boards.services.bgg.time.sleep')
     @patch('boards.services.bgg._open_url')
@@ -340,17 +390,31 @@ class FetchGameTests(SimpleTestCase):
         self.assertEqual(mock_open.call_count, 2)
         self.assertIsNotNone(bgg.get_cached_game(459928))
 
+
+    @patch('boards.services.bgg._open_url')
+    def test_request_uses_fixed_https_bgg_host(self, mock_open):
+        mock_open.return_value = FakeResponse(MINIMAL_XML)
+
+        bgg.fetch_game('1', token='test-token')
+
+        request = mock_open.call_args.args[0]
+        self.assertEqual(request.full_url, bgg.BGG_API_URL.format(bgg_id=1))
+        self.assertTrue(request.full_url.startswith('https://boardgamegeek.com/'))
+
     @patch('boards.services.bgg._open_url')
     def test_cache_backend_failure_falls_back_to_live_fetch(self, mock_open):
         mock_open.return_value = FakeResponse(BGG_XML)
         with (
             patch('boards.services.bgg.cache.get', side_effect=RuntimeError),
             patch('boards.services.bgg.cache.set', side_effect=RuntimeError),
+            self.assertLogs('boards.services.bgg', level='WARNING') as logs,
         ):
             game = bgg.fetch_game('459928', token='test-token')
 
         self.assertEqual(game['bgg_id'], 459928)
         self.assertEqual(mock_open.call_count, 1)
+        self.assertIn('Failed to read BGG game data from cache.', logs.output[0])
+        self.assertIn('Failed to store BGG game data in cache.', logs.output[1])
 
     @patch('boards.services.bgg._open_url')
     def test_rounds_weight_to_two_decimal_places(self, mock_open):
@@ -483,9 +547,11 @@ class FetchGameTests(SimpleTestCase):
             headers={'Content-Length': 'nie-liczba'},
         )
 
-        game = bgg.fetch_game('1', token='test-token')
+        with self.assertLogs('boards.services.bgg', level='WARNING') as logs:
+            game = bgg.fetch_game('1', token='test-token')
 
         self.assertEqual(game['name'], 'Bez danych')
+        self.assertIn('invalid Content-Length header', logs.output[0])
 
     @patch('boards.services.bgg.MAX_ATTEMPTS', 0)
     def test_zero_attempts_is_reported(self):
@@ -501,11 +567,14 @@ class FetchGameTests(SimpleTestCase):
         error.close = Mock(side_effect=RuntimeError('close failed'))
         mock_open.side_effect = error
 
-        with self.assertRaises(bgg.BggError) as context:
+        with self.assertLogs(
+            'boards.services.bgg', level='WARNING',
+        ) as logs, self.assertRaises(bgg.BggError) as context:
             bgg.fetch_game('1', token='test-token')
 
         self.assertEqual(context.exception.status, 502)
         self.assertIn('418', str(context.exception))
+        self.assertIn('Failed to close BoardGameGeek HTTP error response.', logs.output[0])
 
     @patch('boards.services.bgg.MAX_XML_BYTES', 10)
     @patch('boards.services.bgg._open_url')
@@ -571,10 +640,12 @@ class FetchBggEndpointTests(TestCase):
     @patch('boards.views.fetch_game')
     def test_service_error_is_returned_as_json(self, mock_fetch):
         mock_fetch.side_effect = bgg.BggError('Nie znaleziono gry.', status=404)
-        response = self.client.post(self.url, {'bgg_query': '999999'})
+        with self.assertLogs('boards.views', level='WARNING') as logs:
+            response = self.client.post(self.url, {'bgg_query': '999999'})
 
         self.assertEqual(response.status_code, 404)
         self.assertEqual(response.json()['error'], 'Nie znaleziono gry.')
+        self.assertIn('bgg_request_failed status=404', logs.output[0])
 
     def test_validation_error_is_returned_as_json(self):
         response = self.client.post(self.url, {'bgg_query': 'zle'})

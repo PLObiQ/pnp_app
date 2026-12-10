@@ -28,7 +28,7 @@
           <p class="text-xs font-bold uppercase tracking-[0.2em] text-primary">{{ game.table.label }}</p>
           <h1 class="mt-1 font-display text-3xl font-bold leading-tight sm:text-4xl">{{ game.name }}</h1>
           {% if game.bgg_id %}
-            <p class="mt-1 text-xs text-base-content/60">ID BGG: {{ game.bgg_id }}</p>
+            <p class="mt-1 text-xs text-base-content/70">ID BGG: {{ game.bgg_id }}</p>
           {% endif %}
         </div>
 
@@ -80,7 +80,7 @@
           </div>
         {% else %}
           <section>
-            <h2 class="mb-3 text-xs font-bold uppercase tracking-[0.18em] text-base-content/60">Zapisani na grę</h2>
+            <h2 class="mb-3 text-xs font-bold uppercase tracking-[0.18em] text-base-content/70">Zapisani na grę</h2>
             <div class="flex flex-wrap gap-2">
               {% for player in game.active_player_list %}
                 <span class="badge badge-lg gap-1 {% if player.pk in my_player_ids %}badge-success{% else %}badge-outline{% endif %}">
@@ -95,14 +95,14 @@
                 </span>
               {% endfor %}
               {% for _ in game.free_seats_range %}
-                <span class="badge badge-lg badge-dash border-base-300 text-base-content/40">wolne</span>
+                <span class="badge badge-lg badge-dash border-base-300 text-base-content/70">wolne</span>
               {% endfor %}
             </div>
           </section>
 
           {% if game.reserve_player_list %}
             <section>
-              <h2 class="mb-3 text-xs font-bold uppercase tracking-[0.18em] text-base-content/60">Lista rezerwowa</h2>
+              <h2 class="mb-3 text-xs font-bold uppercase tracking-[0.18em] text-base-content/70">Lista rezerwowa</h2>
               <div class="flex flex-wrap gap-2">
                 {% for player in game.reserve_player_list %}
                   <span class="badge badge-lg badge-outline gap-1">
@@ -137,8 +137,10 @@
           <form method="post" action="{% url 'boards:join' game.pk %}" class="space-y-2">
             {% csrf_token %}
             <input type="hidden" name="next" value="{{ request.get_full_path }}">
-            <input class="input w-full border-secondary-content/30 bg-secondary-content/10 text-secondary-content placeholder:text-secondary-content/50" type="text" name="name" placeholder="Twoje imię" required maxlength="120">
-            <input class="input w-full border-secondary-content/30 bg-secondary-content/10 text-secondary-content placeholder:text-secondary-content/50" type="email" name="email" placeholder="E-mail">
+            <label class="sr-only" for="join-name">Twoje imię</label>
+            <input id="join-name" class="input w-full border-secondary-content/30 bg-secondary-content/10 text-secondary-content placeholder:text-secondary-content/70" type="text" name="name" placeholder="Twoje imię" required maxlength="120">
+            <label class="sr-only" for="join-email">E-mail</label>
+            <input id="join-email" class="input w-full border-secondary-content/30 bg-secondary-content/10 text-secondary-content placeholder:text-secondary-content/70" type="email" name="email" placeholder="E-mail">
             <p class="text-xs text-secondary-content/70">Opcjonalnie. Adres widzi tylko organizator.</p>
             <button class="btn btn-accent w-full" type="submit">Potwierdź zapis</button>
           </form>
