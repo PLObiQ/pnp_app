@@ -866,8 +866,8 @@ class CreateTableBggTests(TestCase):
 
         self.assertContains(response, 'id_bgg_query')
         self.assertContains(response, 'id="bgg-fetch"')
-        self.assertContains(response, 'powered_by_bgg.png')
-        self.assertContains(response, 'boards/create_table.js')
+        self.assertContains(response, 'powered_by_bgg')
+        self.assertContains(response, 'boards/create_table')
 
         script_path = finders.find('boards/create_table.js')
         self.assertIsNotNone(script_path)

@@ -296,7 +296,7 @@ class SecurityConfigurationTests(TestCase):
             reverse('boards:create_table', args=[event.pk, session.pk]),
         )
 
-        self.assertContains(response, 'boards/create_table.js')
+        self.assertContains(response, 'boards/create_table')
         self.assertNotContains(response, '<script>')
 
 class EmailPrivacyTests(TestCase):
