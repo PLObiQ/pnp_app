@@ -39,6 +39,8 @@
 
  Przy `DJANGO_DEBUG=False` pliki statyczne serwuje WhiteNoise, więc przed uruchomieniem produkcyjnym uruchom `python manage.py collectstatic --noinput` (katalog docelowy `staticfiles/` jest ignorowany przez git).
 
+Punkt kontrolny `/healthz` zwraca `ok` (bez bazy i sesji); `/robots.txt` blokuje indeksowanie `/admin/`.
+
  Kolejność danych demo: `migrate`, opcjonalnie `fetch_demo_bgg <ID>`, na końcu `seed_demo`. Komenda `fetch_demo_bgg` wymaga `BGG_API_TOKEN` i zapisuje dane do lokalnego pliku `boards/management/commands/seed_bgg_games.json`, który jest ignorowany przez git — po świeżym sklonowaniu trzeba go wygenerować ponownie. Bez tego pliku `seed_demo` tworzy tylko gry fikcyjne i informuje o braku danych BGG.
  
  ## Konfiguracja (`.env`)
@@ -49,13 +51,14 @@
 | `DJANGO_DEBUG` | `True` tylko lokalnie, domyślnie wyłączone |
 | `DJANGO_LOG_LEVEL` | poziom logowania aplikacji, domyślnie `INFO` |
  | `DJANGO_ALLOWED_HOSTS` | opcjonalna lista hostów po przecinku |
-| `DJANGO_TRUSTED_PROXY_IPS` | opcjonalna lista zaufanych proxy po przecinku |
 | `DJANGO_PROXY_HOPS` | liczba zaufanych proxy przed aplikacją, domyślnie `0` |
 | `DJANGO_SECURE_PROXY_SSL_HEADER` | zaufaj nagłówkowi `X-Forwarded-Proto`, domyślnie wyłączone |
 | `DJANGO_CSRF_TRUSTED_ORIGINS` | opcjonalna lista zaufanych źródeł CSRF po przecinku |
 | `DJANGO_SECURE_SSL_REDIRECT` | wymuś HTTPS, domyślnie włączone przy `DJANGO_DEBUG=False` |
 | `DJANGO_SECURE_HSTS_SECONDS` | HSTS w sekundach, domyślnie wyłączony; włącz dopiero, gdy HTTPS działa na stałe (decyzja nieodwracalna w przeglądarkach) |
 | `BGG_API_TOKEN` | token API BoardGameGeek, potrzebny tylko do importu gier |
+
+Za proxy kończącym HTTPS ustaw razem `DJANGO_PROXY_HOPS`, `DJANGO_SECURE_PROXY_SSL_HEADER`, `DJANGO_SECURE_SSL_REDIRECT` i `DJANGO_CSRF_TRUSTED_ORIGINS`. Samo przekierowanie na HTTPS daje pętlę, a samo zaufanie `X-Forwarded-Proto` bez zaufanego źródła CSRF kończy się błędem CSRF.
 | `BGG_CACHE_ALIAS` | alias cache dla danych BGG, domyślnie `default` |
 | `RATE_LIMIT_CACHE_ALIAS` | alias cache dla limitów zapytań, domyślnie `default` |
 
@@ -64,7 +67,10 @@ Limity zapytań domyślnie korzystają z cache procesu, więc przy wielu procesa
 ```python
 CACHES = {
     'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'},
-    'ratelimit': {'BACKEND': 'django.core.cache.backends.db.DatabaseCache', 'LOCATION': 'rate_limit_cache'},
+    'ratelimit': {
+        'BACKEND': 'django.core.cache.backends.db.DatabaseCache',
+        'LOCATION': 'rate_limit_cache',
+    },
 }
 ```
 
@@ -106,7 +112,7 @@ Testy JavaScript: `npm test` (`node:test`) mierzą pokrycie wydzielonego `boards
  pip-audit -r requirements.txt
  ```
 
- Linting: `ruff check .` (konfiguracja w `pyproject.toml`).
+ Linting: `ruff check .`, formatowanie: `ruff format .` (konfiguracja w `pyproject.toml`).
 
 Dependabot (`.github/dependabot.yml`) co tydzień proponuje aktualizacje `pip`, `npm` i GitHub Actions, grupując zmiany minor/patch; Django pozostaje na linii 5.2 LTS (poprawki 5.2.x), a skok na 6.2 LTS po jego wydaniu to osobna, ręczna decyzja. Nowe CVE w zależnościach sygnalizuje czerwony krok `pip-audit` w CI i pull requesty Dependabota.
  

@@ -1,4 +1,3 @@
-
 from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
@@ -15,14 +14,16 @@ from boards.models import (
     Player,
 )
 
-from .helpers import DAY_ONE, aware
+from .helpers import DAY_ONE, StaticFilesStorageMixin, aware
 
 
-class AdminLoginLockoutTests(TestCase):
+class AdminLoginLockoutTests(StaticFilesStorageMixin, TestCase):
     def setUp(self):
         cache.clear()
         get_user_model().objects.create_superuser(
-            'admin', 'admin@example.com', 'correct-password',
+            'admin',
+            'admin@example.com',
+            'correct-password',
         )
 
     def _login(self, password):
@@ -40,10 +41,13 @@ class AdminLoginLockoutTests(TestCase):
         self.assertNotEqual(response.status_code, 302)
         self.assertNotIn('_auth_user_id', self.client.session)
 
-class AdminQueryCountTests(TestCase):
+
+class AdminQueryCountTests(StaticFilesStorageMixin, TestCase):
     def setUp(self):
         self.user = get_user_model().objects.create_superuser(
-            'admin', 'admin@example.com', 'password',
+            'admin',
+            'admin@example.com',
+            'password',
         )
         self.client.force_login(self.user)
         event = Event.objects.create(name='Admin')
@@ -53,7 +57,8 @@ class AdminQueryCountTests(TestCase):
             end_datetime=aware(DAY_ONE, 23),
         )
         table = GameTable.objects.create(
-            session=session, table_number=3,
+            session=session,
+            table_number=3,
         )
         for index in range(3):
             game = Game.objects.create(
@@ -71,10 +76,13 @@ class AdminQueryCountTests(TestCase):
         with self.assertNumQueries(7):
             self.client.get(url)
 
-class AdminGameFormTests(TestCase):
+
+class AdminGameFormTests(StaticFilesStorageMixin, TestCase):
     def setUp(self):
         self.user = get_user_model().objects.create_superuser(
-            'admin', 'admin@example.com', 'password',
+            'admin',
+            'admin@example.com',
+            'password',
         )
         self.client.force_login(self.user)
         self.event = Event.objects.create(name='Admin gry')
@@ -84,7 +92,8 @@ class AdminGameFormTests(TestCase):
             end_datetime=aware(DAY_ONE, 23),
         )
         self.table = GameTable.objects.create(
-            session=self.session, table_number=3,
+            session=self.session,
+            table_number=3,
         )
         self.game = Game.objects.create(
             table=self.table,
@@ -144,7 +153,8 @@ class AdminGameFormTests(TestCase):
         ]
 
         response = self.client.post(
-            self.url, self._payload(players, max_players=1),
+            self.url,
+            self._payload(players, max_players=1),
         )
 
         self.assertRedirects(response, reverse('admin:boards_game_changelist'))
@@ -178,7 +188,8 @@ class AdminGameFormTests(TestCase):
         add_url = reverse('admin:boards_game_add')
 
         response = self.client.post(
-            add_url, self._payload([{'name': 'Ala'}]),
+            add_url,
+            self._payload([{'name': 'Ala'}]),
         )
 
         self.assertRedirects(response, reverse('admin:boards_game_changelist'))

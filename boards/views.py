@@ -13,7 +13,7 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from .forms import CreateTableForm, JoinForm
+from .forms import JOIN_NAME_MAX_LENGTH, CreateTableForm, JoinForm
 from .models import Event, EventSession, Game, GameTable, Player
 from .services.bgg import BggError, fetch_game, get_cached_game, parse_bgg_id
 from .services.rate_limit import rate_limit_exceeded
@@ -32,7 +32,10 @@ SESSION_CLOSED_MESSAGE = 'Zapisy na tę sesję są już zamknięte.'
 
 def _rate_limit_exceeded(request, limit):
     return rate_limit_exceeded(
-        request, limit.key_prefix, limit.max, limit.window_seconds,
+        request,
+        limit.key_prefix,
+        limit.max,
+        limit.window_seconds,
     )
 
 
@@ -107,35 +110,54 @@ def board(request, event_id):
     for session in sessions:
         tables = list(session.tables.all())
         games = [game for table in tables for game in table.games.all()]
-        games.sort(key=lambda game: (
-            game.start_datetime, game.table.table_number, game.pk,
-        ))
+        games.sort(
+            key=lambda game: (
+                game.start_datetime,
+                game.table.table_number,
+                game.pk,
+            )
+        )
         spontaneous_games = [game for game in games if game.is_spontaneous]
         reserved_games = [game for game in games if not game.is_spontaneous and game.is_reserved]
         virtual_games = [game for game in games if not game.is_spontaneous and not game.is_reserved]
-        session_blocks.append({
-            'session': session,
-            'tables': tables,
-            'reserved_schedule': _build_schedule(reserved_games),
-            'spontaneous_schedule': _build_schedule(spontaneous_games),
-            'virtual_schedule': _build_schedule(virtual_games),
-        })
-    return render(request, 'boards/board.html', {
-        'event': event,
-        'sessions': sessions,
-        'session_blocks': session_blocks,
-        'join_form': JoinForm(),
-        'my_player_ids': set(request.session.get('player_ids', [])),
-    })
+        session_blocks.append(
+            {
+                'session': session,
+                'tables': tables,
+                'reserved_schedule': _build_schedule(reserved_games),
+                'spontaneous_schedule': _build_schedule(spontaneous_games),
+                'virtual_schedule': _build_schedule(virtual_games),
+            }
+        )
+    return render(
+        request,
+        'boards/board.html',
+        {
+            'event': event,
+            'sessions': sessions,
+            'session_blocks': session_blocks,
+            'join_name_max_length': JOIN_NAME_MAX_LENGTH,
+            'my_player_ids': set(request.session.get('player_ids', [])),
+        },
+    )
 
 
 def create_table(request, event_id, session_id):
+    """Obsłuż formularz nowego stołu i przekieruj na właściwą sesję.
+
+    Limit dotyczy tylko POST, a zamknięta sesja jest odrzucana zarówno przed
+    formularzem, jak i przy wyścigu w ``create_table_with_game``.
+    """
     event = get_object_or_404(Event, pk=event_id)
     session = get_object_or_404(
-        EventSession.objects.select_related('event'), event=event, pk=session_id,
+        EventSession.objects.select_related('event'),
+        event=event,
+        pk=session_id,
     )
     closed_response = _session_closed_redirect(
-        request, session.is_closed, event.get_absolute_url(),
+        request,
+        session.is_closed,
+        event.get_absolute_url(),
     )
     if closed_response:
         return closed_response
@@ -150,11 +172,14 @@ def create_table(request, event_id, session_id):
                 selected_session = create_table_with_game(data['session'], data)
             except SessionClosed:
                 return _session_closed_redirect(
-                    request, True, event.get_absolute_url(),
+                    request,
+                    True,
+                    event.get_absolute_url(),
                 )
             except TableCreationFailed:
                 messages.error(
-                    request, 'Nie udało się utworzyć stolika. Spróbuj ponownie.',
+                    request,
+                    'Nie udało się utworzyć stolika. Spróbuj ponownie.',
                 )
                 return redirect(event.get_absolute_url())
             messages.success(request, f'Stolik „{data["name"]}” został utworzony.')
@@ -166,11 +191,15 @@ def create_table(request, event_id, session_id):
             event=event,
             initial={'session': session.pk, 'start_datetime': initial_start},
         )
-    return render(request, 'boards/create_table.html', {
-        'event': event,
-        'session': session,
-        'form': form,
-    })
+    return render(
+        request,
+        'boards/create_table.html',
+        {
+            'event': event,
+            'session': session,
+            'form': form,
+        },
+    )
 
 
 @require_POST
@@ -195,19 +224,29 @@ def game_detail(request, game_id):
         Game.objects.select_related('table__session__event').prefetch_related('players'),
         pk=game_id,
     )
-    return render(request, 'boards/game_detail.html', {
-        'game': game,
-        'event': game.table.session.event,
-        'session': game.table.session,
-        'join_form': JoinForm(),
-        'my_player_ids': set(request.session.get('player_ids', [])),
-    })
+    return render(
+        request,
+        'boards/game_detail.html',
+        {
+            'game': game,
+            'event': game.table.session.event,
+            'session': game.table.session,
+            'join_name_max_length': JOIN_NAME_MAX_LENGTH,
+            'my_player_ids': set(request.session.get('player_ids', [])),
+        },
+    )
 
 
 @require_POST
 def join(request, game_id):
+    """Zapisz gracza i zapamiętaj jego ID w sesji użytkownika.
+
+    Spontaniczne i zamknięte gry są odrzucane, a pierwszy błąd formularza
+    wraca jako komunikat; ``next`` jest zawsze walidowany.
+    """
     game = get_object_or_404(
-        Game.objects.select_related('table__session__event'), pk=game_id,
+        Game.objects.select_related('table__session__event'),
+        pk=game_id,
     )
     fallback = game.get_absolute_url()
     next_url = _safe_next(request, fallback)
@@ -241,14 +280,19 @@ def join(request, game_id):
         else:
             messages.success(request, f'{player.name} zapisany na grę {game.name}.')
     else:
-        messages.error(request, 'Podaj imię, żeby się zapisać.')
+        messages.error(request, next(iter(form.errors.values()))[0])
     return redirect(next_url)
 
 
 @require_POST
 def leave(request, player_id):
+    """Anuluj własny zapis i usuń gracza z listy w sesji.
+
+    Cudzy zapis oraz gra w zamkniętej sesji nie są modyfikowane.
+    """
     player = get_object_or_404(
-        Player.objects.select_related('game__table__session__event'), pk=player_id,
+        Player.objects.select_related('game__table__session__event'),
+        pk=player_id,
     )
     game = player.game
     next_url = _safe_next(request, game.get_absolute_url())

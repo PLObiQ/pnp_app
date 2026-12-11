@@ -77,13 +77,15 @@ def _open_url(request):
 
 def _host_matches(hostname, domains):
     hostname = (hostname or '').lower()
-    return any(
-        hostname == domain or hostname.endswith(f'.{domain}')
-        for domain in domains
-    )
+    return any(hostname == domain or hostname.endswith(f'.{domain}') for domain in domains)
 
 
 def sanitize_bgg_image_url(value: str) -> str:
+    """Przepuść tylko bezpieczny URL obrazu z dozwolonych hostów BGG.
+
+    Wymagany jest HTTPS bez danych logowania; inne adresy zamieniane są na
+    pusty string, żeby nie trafiały do szablonów.
+    """
     if not value:
         return ''
     value = value.strip()
@@ -124,6 +126,11 @@ def _read_limited(response):
 
 
 def parse_bgg_id(raw_value: str) -> int:
+    """Wyciągnij dodatnie ID gry z liczby albo adresu strony BGG.
+
+    Akceptowane są wyłącznie hosty i ścieżki BGG w formacie
+    /boardgame/<ID>/; reszta kończy się BggValidationError.
+    """
     value = (raw_value or '').strip()
     if not value:
         raise BggValidationError('Podaj ID lub URL gry z BoardGameGeek.')
@@ -341,6 +348,7 @@ def _cache_key(bgg_id):
 
 
 def get_cached_game(bgg_id: int) -> dict | None:
+    """Odczytaj grę z cache lub zwróć None, gdy wpis jest niedostępny."""
     try:
         value = cache.get(_cache_key(bgg_id))
     except Exception:
@@ -357,6 +365,7 @@ def _cache_game(bgg_id, data):
 
 
 def fetch_game(raw_value: str, token: str | None = None) -> dict:
+    """Pobierz grę z BGG, korzystając najpierw z cache."""
     bgg_id = parse_bgg_id(raw_value)
     cached = get_cached_game(bgg_id)
     if cached is not None:

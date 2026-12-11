@@ -4,9 +4,7 @@ source =
     boards
     config
 omit =
-    */tests.py
-    */tests_bgg.py
-    */test_bgg.py
+    # Pliki testów nie wchodzą do pomiaru pokrycia.
     */tests/*
 
 [report]

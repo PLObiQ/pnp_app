@@ -74,7 +74,6 @@ def backwards(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ('boards', '0003_eventsession_start_datetime'),
     ]

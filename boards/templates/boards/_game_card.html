@@ -108,16 +108,7 @@
             {% if game.is_full %}Dołącz do rezerwy{% else %}Zapisz się{% endif %}
           </summary>
           <div class="collapse-content">
-            <form method="post" action="{% url 'boards:join' game.pk %}" class="space-y-2">
-              {% csrf_token %}
-              <input type="hidden" name="next" value="{{ next }}">
-              <label class="sr-only" for="join-name-{{ game.pk }}">Twoje imię</label>
-              <input id="join-name-{{ game.pk }}" class="input input-sm w-full" type="text" name="name" placeholder="Twoje imię" required maxlength="120">
-              <label class="sr-only" for="join-email-{{ game.pk }}">E-mail</label>
-              <input id="join-email-{{ game.pk }}" class="input input-sm w-full" type="email" name="email" placeholder="E-mail">
-              <p class="text-xs text-base-content/70">Opcjonalnie. Adres widzi tylko organizator.</p>
-              <button class="btn btn-primary btn-sm w-full" type="submit">Potwierdź zapis</button>
-            </form>
+            {% include 'boards/_join_form.html' with variant='card' next=next %}
           </div>
         </details>
       </div>

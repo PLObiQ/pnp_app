@@ -28,9 +28,7 @@ def _demo_entry(data):
         'bgg_id': data.get('bgg_id'),
         'name': data.get('name') or '',
         'length_minutes': _optional(
-            data.get('playing_time')
-            or data.get('max_playtime')
-            or data.get('min_playtime')
+            data.get('playing_time') or data.get('max_playtime') or data.get('min_playtime')
         ),
         'min_players': _optional(data.get('min_players')),
         'max_players': _optional(data.get('max_players')),
@@ -95,7 +93,5 @@ class Command(BaseCommand):
             encoding='utf-8',
         )
         self.stdout.write(
-            self.style.SUCCESS(
-                f'Zapisano {len(entries)} gier do pliku seed_bgg_games.json.'
-            )
+            self.style.SUCCESS(f'Zapisano {len(entries)} gier do pliku seed_bgg_games.json.')
         )

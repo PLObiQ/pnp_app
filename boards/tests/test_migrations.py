@@ -1,7 +1,7 @@
 import importlib
 from datetime import time
 
-from django.db import connection
+from django.db import IntegrityError, connection, transaction
 from django.db.migrations.executor import MigrationExecutor
 from django.test import TransactionTestCase
 from django.utils import timezone
@@ -46,7 +46,8 @@ class EarlyMigrationsTests(TransactionTestCase):
             )
             self.assertEqual([table.table_number for table in tables], [1, 2, 3])
             self.assertEqual(
-                [table.is_spontaneous for table in tables], [False, True, True],
+                [table.is_spontaneous for table in tables],
+                [False, True, True],
             )
             self.assertFalse(tables[0].games.exists())
             self.assertTrue(tables[1].games.exists())
@@ -62,7 +63,8 @@ class EarlyMigrationsTests(TransactionTestCase):
 
             self.assertTrue(NewGame.objects.filter(table_id=tables[0].pk).exists())
             self.assertEqual(
-                NewGame.objects.filter(table_id=tables[2].pk).count(), 1,
+                NewGame.objects.filter(table_id=tables[2].pk).count(),
+                1,
             )
         finally:
             self._migrate_leaf()
@@ -93,16 +95,24 @@ class EarlyMigrationsTests(TransactionTestCase):
             end_time=time(1),
         )
         normal_table = GameTable.objects.create(
-            event=event, session=normal, table_number=1,
+            event=event,
+            session=normal,
+            table_number=1,
         )
         crossing_table = GameTable.objects.create(
-            event=event, session=crossing, table_number=2,
+            event=event,
+            session=crossing,
+            table_number=2,
         )
         normal_game = Game.objects.create(
-            table=normal_table, name='Normalna', start_time=time(18),
+            table=normal_table,
+            name='Normalna',
+            start_time=time(18),
         )
         night_game = Game.objects.create(
-            table=crossing_table, name='Nocna', start_time=time(0, 30),
+            table=crossing_table,
+            name='Nocna',
+            start_time=time(0, 30),
         )
 
         try:
@@ -142,7 +152,8 @@ class EarlyMigrationsTests(TransactionTestCase):
             self.assertEqual(restored.start_time, time(17))
             self.assertEqual(restored.end_time, time(23))
             self.assertEqual(
-                BackGame.objects.get(pk=normal_game.pk).start_time, time(18),
+                BackGame.objects.get(pk=normal_game.pk).start_time,
+                time(18),
             )
         finally:
             self._migrate_leaf()
@@ -179,6 +190,7 @@ class EarlyMigrationsTests(TransactionTestCase):
             EventSession.objects.all().delete()
             self._migrate_leaf()
 
+
 class PlayerDeduplicationMigrationTests(TransactionTestCase):
     migrate_from = [
         ('boards', '0007_alter_game_best_players_alter_game_comment_and_more'),
@@ -204,7 +216,9 @@ class PlayerDeduplicationMigrationTests(TransactionTestCase):
             end_datetime=aware(DAY_ONE, 23),
         )
         table = GameTable.objects.create(
-            event=event, session=session, table_number=3,
+            event=event,
+            session=session,
+            table_number=3,
         )
         game = Game.objects.create(
             table=table,
@@ -232,11 +246,13 @@ class PlayerDeduplicationMigrationTests(TransactionTestCase):
                 ['ala', 'ala (2)', 'ala (3)', 'ala (2) (2)'],
             )
             self.assertEqual(
-                len({player.normalized_name for player in players}), 4,
+                len({player.normalized_name for player in players}),
+                4,
             )
         finally:
             executor = MigrationExecutor(connection)
             executor.migrate(executor.loader.graph.leaf_nodes())
+
 
 class SpontaneousTablesMigrationTests(TransactionTestCase):
     migrate_from = [
@@ -294,12 +310,114 @@ class SpontaneousTablesMigrationTests(TransactionTestCase):
 
             for session in (empty_session, partial_session):
                 tables = NewGameTable.objects.filter(
-                    session_id=session.pk, is_spontaneous=True,
+                    session_id=session.pk,
+                    is_spontaneous=True,
                 )
                 self.assertEqual(tables.count(), 2)
                 for table in tables:
                     self.assertEqual(table.games.count(), 1)
                     self.assertEqual(table.event_id, event.pk)
+        finally:
+            executor = MigrationExecutor(connection)
+            executor.migrate(executor.loader.graph.leaf_nodes())
+
+
+class GameConstraintsMigrationTests(TransactionTestCase):
+    migrate_from = [('boards', '0012_alter_game_length_minutes')]
+    migrate_to = [('boards', '0013_game_constraints')]
+
+    def _create_game(self, apps, **overrides):
+        Event = apps.get_model('boards', 'Event')
+        EventSession = apps.get_model('boards', 'EventSession')
+        GameTable = apps.get_model('boards', 'GameTable')
+        Game = apps.get_model('boards', 'Game')
+        event = Event.objects.create(name='Ograniczenia migracji')
+        session = EventSession.objects.create(
+            event=event,
+            start_datetime=aware(DAY_ONE, 17),
+            end_datetime=aware(DAY_ONE, 23),
+        )
+        table = GameTable.objects.create(session=session, table_number=1)
+        data = {
+            'table': table,
+            'name': 'Gra',
+            'start_datetime': aware(DAY_ONE, 18),
+            'length_minutes': 60,
+            'max_players': 4,
+            'comment': '',
+        }
+        data.update(overrides)
+        return Game.objects.create(**data)
+
+    def test_migration_rejects_invalid_existing_data(self):
+        executor = MigrationExecutor(connection)
+        executor.migrate(self.migrate_from)
+        old_apps = executor.loader.project_state(self.migrate_from).apps
+        games = [
+            self._create_game(old_apps, length_minutes=4),
+            self._create_game(
+                old_apps,
+                max_players=100,
+                min_players=100,
+                best_players=100,
+                reservation_threshold=100,
+                comment='x' * 2001,
+            ),
+            self._create_game(
+                old_apps,
+                max_players=4,
+                min_players=5,
+                reservation_threshold=5,
+            ),
+        ]
+
+        try:
+            with self.assertRaises(RuntimeError) as caught:
+                executor = MigrationExecutor(connection)
+                executor.migrate(self.migrate_to)
+            message = str(caught.exception)
+            for game in games:
+                self.assertIn(f'pk={game.pk}', message)
+            for reason in (
+                'czas gry poza 5-1440 min',
+                'max_players poza 1-99',
+                'min_players poza 1-99',
+                'best_players poza 1-99',
+                'reservation_threshold poza 1-99',
+                'min_players > max_players',
+                'reservation_threshold > max_players',
+                'comment dłuższy niż 2000 znaków',
+            ):
+                self.assertIn(reason, message)
+        finally:
+            old_apps.get_model('boards', 'Game').objects.filter(
+                pk__in=[game.pk for game in games],
+            ).delete()
+            executor = MigrationExecutor(connection)
+            executor.migrate(executor.loader.graph.leaf_nodes())
+
+    def test_migration_accepts_valid_data_and_enables_constraints(self):
+        executor = MigrationExecutor(connection)
+        executor.migrate(self.migrate_from)
+        old_apps = executor.loader.project_state(self.migrate_from).apps
+        game = self._create_game(
+            old_apps,
+            length_minutes=1440,
+            min_players=1,
+            max_players=99,
+            best_players=99,
+            reservation_threshold=99,
+            comment='x' * 2000,
+        )
+
+        try:
+            executor = MigrationExecutor(connection)
+            executor.migrate(self.migrate_to)
+            new_apps = executor.loader.project_state(self.migrate_to).apps
+            NewGame = new_apps.get_model('boards', 'Game')
+
+            with self.assertRaises(IntegrityError), transaction.atomic():
+                NewGame.objects.filter(pk=game.pk).update(length_minutes=4)
         finally:
             executor = MigrationExecutor(connection)
             executor.migrate(executor.loader.graph.leaf_nodes())

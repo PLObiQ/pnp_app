@@ -5,7 +5,6 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ('boards', '0011_remove_gametable_event'),
     ]
@@ -14,6 +13,14 @@ class Migration(migrations.Migration):
         migrations.AlterField(
             model_name='game',
             name='length_minutes',
-            field=models.PositiveIntegerField(default=60, validators=[django.core.validators.MinValueValidator(5, message='Czas trwania gry musi wynosić co najmniej 5 min.'), django.core.validators.MaxValueValidator(1440)]),
+            field=models.PositiveIntegerField(
+                default=60,
+                validators=[
+                    django.core.validators.MinValueValidator(
+                        5, message='Czas trwania gry musi wynosić co najmniej 5 min.'
+                    ),
+                    django.core.validators.MaxValueValidator(1440),
+                ],
+            ),
         ),
     ]

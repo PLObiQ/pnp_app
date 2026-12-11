@@ -28,11 +28,19 @@ def _create_table(session, host_name):
 
 
 def create_table_with_game(session: EventSession, data: dict) -> EventSession:
-    """Create a table with its game and optionally the host as first player."""
+    """Utwórz stół z grą i opcjonalnie zapisz gospodarza jako gracza.
+
+    Sesja jest blokowana na czas operacji, a zamknięta sesja kończy się
+    SessionClosed, więc stół nie powstanie po zakończeniu zapisów.
+    """
     with transaction.atomic():
-        locked_session = EventSession.objects.select_for_update().select_related(
-            'event',
-        ).get(pk=session.pk)
+        locked_session = (
+            EventSession.objects.select_for_update()
+            .select_related(
+                'event',
+            )
+            .get(pk=session.pk)
+        )
         if locked_session.is_closed:
             raise SessionClosed
         table = _create_table(locked_session, data['host_name'])

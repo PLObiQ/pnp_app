@@ -1,0 +1,30 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="pl" data-theme="przystan">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block page_title %}Błąd · Przystań na planszówkę{% endblock %}</title>
+  <link rel="icon" type="image/png" href="{% static 'boards/logo_biale_tlo.png' %}">
+  <link rel="stylesheet" href="{% static 'boards/tailwind.css' %}">
+</head>
+<body class="flex min-h-screen flex-col bg-base-100 text-base-content antialiased">
+  <div class="brand-stripe h-1.5 w-full shrink-0" aria-hidden="true"></div>
+  {% block header %}{% endblock %}
+  <main class="{% block main_class %}mx-auto flex w-full max-w-6xl flex-1 flex-col items-center justify-center px-4 py-12 text-center sm:px-6 lg:px-8{% endblock %}">
+    <section class="mx-auto max-w-2xl text-center">
+      <span class="badge {% block badge_class %}badge-error{% endblock %} badge-lg font-semibold">{% block badge %}Błąd{% endblock %}</span>
+      <h1 class="mt-4 font-display text-4xl font-bold leading-tight sm:text-5xl">{% block title %}Coś poszło nie tak{% endblock %}</h1>
+      <p class="mt-4 max-w-xl text-base-content/70">{% block message %}{% endblock %}</p>
+      <a class="btn btn-primary mt-6" href="/">Wróć do wydarzeń</a>
+    </section>
+  </main>
+  {% block footer %}
+    <footer class="border-t border-neutral/20 bg-neutral text-neutral-content">
+      <p class="mx-auto w-full max-w-6xl px-4 py-4 text-center text-xs text-neutral-content/60 sm:px-6 lg:px-8">
+        Przystań na planszówkę · Klub gier planszowych w Pruszkowie
+      </p>
+    </footer>
+  {% endblock %}
+</body>
+</html>

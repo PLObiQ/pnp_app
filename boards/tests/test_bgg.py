@@ -7,6 +7,7 @@ from urllib.error import HTTPError, URLError
 
 from django.contrib.staticfiles import finders
 from django.core.cache import cache
+from django.templatetags.static import static
 from django.test import Client, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -15,11 +16,14 @@ from boards.models import Event, EventSession, Game, GameTable
 from boards.services import bgg
 from boards.views import BGG_RATE_LIMIT
 
+from .helpers import StaticFilesStorageMixin
+
 
 def trusted_xml(value):
     return ET.XML(value)
 
-BGG_XML = b'''<?xml version="1.0" encoding="utf-8"?>
+
+BGG_XML = b"""<?xml version="1.0" encoding="utf-8"?>
 <items termsofuse="https://boardgamegeek.com/xmlapi/termsofuse">
   <item type="boardgame" id="459928">
     <thumbnail value="https://cf.geekdo-images.com/thumb.jpg"/>
@@ -50,17 +54,17 @@ BGG_XML = b'''<?xml version="1.0" encoding="utf-8"?>
     </poll>
   </item>
 </items>
-'''
+"""
 
-MINIMAL_XML = b'''<?xml version="1.0" encoding="utf-8"?>
+MINIMAL_XML = b"""<?xml version="1.0" encoding="utf-8"?>
 <items>
   <item type="boardgame" id="1">
     <name type="primary" value="Bez danych"/>
   </item>
 </items>
-'''
+"""
 
-NO_BEST_XML = b'''<?xml version="1.0" encoding="utf-8"?>
+NO_BEST_XML = b"""<?xml version="1.0" encoding="utf-8"?>
 <items>
   <item type="boardgame" id="2">
     <name type="primary" value="Bez Best"/>
@@ -71,7 +75,7 @@ NO_BEST_XML = b'''<?xml version="1.0" encoding="utf-8"?>
     </poll>
   </item>
 </items>
-'''
+"""
 
 
 class FakeResponse:
@@ -125,9 +129,7 @@ class ParseBggIdTests(SimpleTestCase):
 
     def test_accepts_url_with_game_slug(self):
         self.assertEqual(
-            bgg.parse_bgg_id(
-                'https://bgg.cc/boardgame/459928/dungeon-crawler-carl-unstoppable'
-            ),
+            bgg.parse_bgg_id('https://bgg.cc/boardgame/459928/dungeon-crawler-carl-unstoppable'),
             459928,
         )
 
@@ -216,7 +218,12 @@ class BggRedirectHandlerTests(SimpleTestCase):
         handler = bgg._BggRedirectHandler()
         with self.assertRaises(bgg.BggError):
             handler.redirect_request(
-                None, None, 302, 'Found', {}, 'http://boardgamegeek.com/',
+                None,
+                None,
+                302,
+                'Found',
+                {},
+                'http://boardgamegeek.com/',
             )
 
     @patch.object(bgg.HTTPRedirectHandler, 'redirect_request', return_value='ok')
@@ -224,7 +231,11 @@ class BggRedirectHandlerTests(SimpleTestCase):
         handler = bgg._BggRedirectHandler()
 
         result = handler.redirect_request(
-            None, None, 302, 'Found', {},
+            None,
+            None,
+            302,
+            'Found',
+            {},
             'https://boardgamegeek.com/xmlapi2/thing?id=1',
         )
 
@@ -247,8 +258,7 @@ class BggHelpersTests(SimpleTestCase):
 
     def test_numeric_nodes_return_none_for_invalid_values(self):
         item = trusted_xml(
-            '<item><minplayers value="abc"/>'
-            '<averageweight value="abc"/></item>',
+            '<item><minplayers value="abc"/><averageweight value="abc"/></item>',
         )
 
         self.assertIsNone(bgg._int_node(item, 'minplayers'))
@@ -324,8 +334,11 @@ class FetchGameTests(SimpleTestCase):
         cache.clear()
 
     def test_missing_token_raises_configuration_error(self):
-        with patch.dict('os.environ', {'BGG_API_TOKEN': ''}), self.assertRaises(
-            bgg.BggConfigurationError,
+        with (
+            patch.dict('os.environ', {'BGG_API_TOKEN': ''}),
+            self.assertRaises(
+                bgg.BggConfigurationError,
+            ),
         ):
             bgg.fetch_game('459928')
 
@@ -389,7 +402,6 @@ class FetchGameTests(SimpleTestCase):
         self.assertEqual(game['bgg_id'], 459928)
         self.assertEqual(mock_open.call_count, 2)
         self.assertIsNotNone(bgg.get_cached_game(459928))
-
 
     @patch('boards.services.bgg._open_url')
     def test_request_uses_fixed_https_bgg_host(self, mock_open):
@@ -567,9 +579,13 @@ class FetchGameTests(SimpleTestCase):
         error.close = Mock(side_effect=RuntimeError('close failed'))
         mock_open.side_effect = error
 
-        with self.assertLogs(
-            'boards.services.bgg', level='WARNING',
-        ) as logs, self.assertRaises(bgg.BggError) as context:
+        with (
+            self.assertLogs(
+                'boards.services.bgg',
+                level='WARNING',
+            ) as logs,
+            self.assertRaises(bgg.BggError) as context,
+        ):
             bgg.fetch_game('1', token='test-token')
 
         self.assertEqual(context.exception.status, 502)
@@ -616,7 +632,7 @@ class FetchGameTests(SimpleTestCase):
         self.assertIsNone(game['best_players'])
 
 
-class FetchBggEndpointTests(TestCase):
+class FetchBggEndpointTests(StaticFilesStorageMixin, TestCase):
     def setUp(self):
         cache.clear()
         self.url = reverse('boards:fetch_bgg_game')
@@ -701,10 +717,14 @@ class FetchBggEndpointTests(TestCase):
         mock_fetch.return_value = {'bgg_id': 459928, 'name': 'Gra'}
         with patch('boards.views.BGG_RATE_LIMIT', BGG_RATE_LIMIT._replace(max=1)):
             first = self.client.post(
-                self.url, {'bgg_query': '459928'}, REMOTE_ADDR='10.0.0.1',
+                self.url,
+                {'bgg_query': '459928'},
+                REMOTE_ADDR='10.0.0.1',
             )
             second = self.client.post(
-                self.url, {'bgg_query': '459928'}, REMOTE_ADDR='10.0.0.2',
+                self.url,
+                {'bgg_query': '459928'},
+                REMOTE_ADDR='10.0.0.2',
             )
 
         self.assertEqual(first.status_code, 200)
@@ -717,12 +737,16 @@ class FetchBggEndpointTests(TestCase):
         mock_fetch.return_value = {'bgg_id': 459928, 'name': 'Gra'}
         with patch('boards.views.BGG_RATE_LIMIT', BGG_RATE_LIMIT._replace(max=1)):
             first = self.client.post(
-                self.url, {'bgg_query': '459928'},
-                REMOTE_ADDR='10.0.0.5', HTTP_X_FORWARDED_FOR='203.0.113.1',
+                self.url,
+                {'bgg_query': '459928'},
+                REMOTE_ADDR='10.0.0.5',
+                HTTP_X_FORWARDED_FOR='203.0.113.1',
             )
             second = self.client.post(
-                self.url, {'bgg_query': '459928'},
-                REMOTE_ADDR='10.0.0.5', HTTP_X_FORWARDED_FOR='203.0.113.2',
+                self.url,
+                {'bgg_query': '459928'},
+                REMOTE_ADDR='10.0.0.5',
+                HTTP_X_FORWARDED_FOR='203.0.113.2',
             )
 
         self.assertEqual(first.status_code, 200)
@@ -744,7 +768,7 @@ class FetchBggEndpointTests(TestCase):
         mock_rate_limit.assert_not_called()
 
 
-class CreateTableBggTests(TestCase):
+class CreateTableBggTests(StaticFilesStorageMixin, TestCase):
     def setUp(self):
         cache.clear()
         self.event = Event.objects.create(name='BGG')
@@ -756,7 +780,7 @@ class CreateTableBggTests(TestCase):
             end_datetime=self.end,
         )
         GameTable.objects.create(
-                        session=self.session,
+            session=self.session,
             table_number=3,
         )
         self.url = reverse(
@@ -814,6 +838,16 @@ class CreateTableBggTests(TestCase):
         game = Game.objects.get(name='Gra z BGG')
         self.assertEqual(game.weight, 1.17)
 
+    def test_link_without_scheme_is_saved_with_https(self):
+        response = self.client.post(
+            self.url,
+            self.payload(link='boardgamegeek.com/boardgame/1'),
+        )
+
+        self.assertEqual(response.status_code, 302)
+        game = Game.objects.get(name='Gra z BGG')
+        self.assertEqual(game.link, 'https://boardgamegeek.com/boardgame/1')
+
     def test_create_uses_bgg_url_when_link_is_empty(self):
         response = self.client.post(self.url, self.payload(link=''))
 
@@ -866,8 +900,8 @@ class CreateTableBggTests(TestCase):
 
         self.assertContains(response, 'id_bgg_query')
         self.assertContains(response, 'id="bgg-fetch"')
-        self.assertContains(response, 'powered_by_bgg')
-        self.assertContains(response, 'boards/create_table')
+        self.assertContains(response, static('boards/powered_by_bgg.png'))
+        self.assertContains(response, static('boards/create_table.js'))
 
         script_path = finders.find('boards/create_table.js')
         self.assertIsNotNone(script_path)

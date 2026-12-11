@@ -31,7 +31,6 @@ def deduplicate_players(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ('boards', '0007_alter_game_best_players_alter_game_comment_and_more'),
     ]
@@ -45,6 +44,8 @@ class Migration(migrations.Migration):
         migrations.RunPython(deduplicate_players, migrations.RunPython.noop),
         migrations.AddConstraint(
             model_name='player',
-            constraint=models.UniqueConstraint(fields=('game', 'normalized_name'), name='unique_player_name_per_game'),
+            constraint=models.UniqueConstraint(
+                fields=('game', 'normalized_name'), name='unique_player_name_per_game'
+            ),
         ),
     ]

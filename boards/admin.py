@@ -1,6 +1,7 @@
 from django import forms
 from django.contrib import admin
 from django.core.exceptions import ValidationError
+from django.db import models
 from django.db.models import Count, Q
 
 from .models import Event, EventSession, Game, GameTable, Player
@@ -50,8 +51,7 @@ class PlayerInlineFormSet(forms.BaseInlineFormSet):
                 active += 1
         if active > game.max_players:
             raise ValidationError(
-                f'Liczba aktywnych graczy ({active}) przekracza limit miejsc '
-                f'({game.max_players}).'
+                f'Liczba aktywnych graczy ({active}) przekracza limit miejsc ({game.max_players}).'
             )
 
 
@@ -84,10 +84,14 @@ class GameAdmin(admin.ModelAdmin):
     list_filter = ('table__session__event', 'table__session', 'table__is_spontaneous')
     search_fields = ('name', 'brings_name')
     inlines = [PlayerInline]
+    formfield_overrides = {
+        models.URLField: {'assume_scheme': 'https'},
+    }
 
     def get_queryset(self, request):
         return (
-            super().get_queryset(request)
+            super()
+            .get_queryset(request)
             .select_related('table')
             .annotate(
                 active_count_annotated=Count(

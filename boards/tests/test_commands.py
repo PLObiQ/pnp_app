@@ -22,16 +22,18 @@ from boards.models import (
 )
 from boards.services.bgg import BggError
 
-from .helpers import DAY_ONE, aware
+from .helpers import DAY_ONE, StaticFilesStorageMixin, aware
 
 
-class SeedDemoCommandTests(TestCase):
+class SeedDemoCommandTests(StaticFilesStorageMixin, TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.bgg_path = Path(self.tmp.name) / 'seed_bgg_games.json'
         self.path_patcher = patch.object(
-            seed_demo_module, 'SEED_BGG_GAMES_PATH', self.bgg_path,
+            seed_demo_module,
+            'SEED_BGG_GAMES_PATH',
+            self.bgg_path,
         )
         self.path_patcher.start()
         self.addCleanup(self.path_patcher.stop)
@@ -54,13 +56,13 @@ class SeedDemoCommandTests(TestCase):
         self.assertEqual(
             GameTable.objects.filter(
                 session__event=event,
-            ).filter(is_spontaneous=False).count(),
+            )
+            .filter(is_spontaneous=False)
+            .count(),
             3,
         )
         self.assertFalse(Game.objects.filter(bgg_id__isnull=False).exists())
-        self.assertTrue(
-            Game.objects.filter(bgg_id__isnull=True, thumbnail='', link='').exists()
-        )
+        self.assertTrue(Game.objects.filter(bgg_id__isnull=True, thumbnail='', link='').exists())
         for session in event.sessions.all():
             self.assertGreater(session.start_datetime, timezone.now())
             self.assertEqual(session.tables.filter(is_spontaneous=True).count(), 2)
@@ -85,31 +87,33 @@ class SeedDemoCommandTests(TestCase):
             obj.full_clean()
 
     def test_seed_with_bgg_file_imports_full_games_and_is_idempotent(self):
-        self.write_bgg_file([
-            {
-                'bgg_id': 101,
-                'name': 'Gra z BGG',
-                'length_minutes': 90,
-                'min_players': 2,
-                'max_players': 4,
-                'best_players': 5,
-                'weight': 2.5,
-                'thumbnail': 'https://cf.geekdo-images.com/thumb.jpg',
-                'link': 'https://boardgamegeek.com/boardgame/101/',
-                'reservation_threshold': 4,
-            },
-            {
-                'bgg_id': 102,
-                'name': 'Gra bez opcjonalnych pól',
-                'length_minutes': 60,
-                'max_players': 3,
-                'best_players': None,
-                'weight': None,
-                'thumbnail': '',
-                'link': '',
-                'reservation_threshold': None,
-            },
-        ])
+        self.write_bgg_file(
+            [
+                {
+                    'bgg_id': 101,
+                    'name': 'Gra z BGG',
+                    'length_minutes': 90,
+                    'min_players': 2,
+                    'max_players': 4,
+                    'best_players': 5,
+                    'weight': 2.5,
+                    'thumbnail': 'https://cf.geekdo-images.com/thumb.jpg',
+                    'link': 'https://boardgamegeek.com/boardgame/101/',
+                    'reservation_threshold': 4,
+                },
+                {
+                    'bgg_id': 102,
+                    'name': 'Gra bez opcjonalnych pól',
+                    'length_minutes': 60,
+                    'max_players': 3,
+                    'best_players': None,
+                    'weight': None,
+                    'thumbnail': '',
+                    'link': '',
+                    'reservation_threshold': None,
+                },
+            ]
+        )
 
         output, errors = self.seed()
 
@@ -118,17 +122,21 @@ class SeedDemoCommandTests(TestCase):
         self.assertEqual(
             GameTable.objects.filter(
                 session__event=event,
-            ).filter(is_spontaneous=False).count(),
+            )
+            .filter(is_spontaneous=False)
+            .count(),
             5,
         )
         bgg_game = Game.objects.get(bgg_id=101)
         self.assertEqual(bgg_game.name, 'Gra z BGG')
         self.assertEqual(bgg_game.reservation_threshold, 4)
         self.assertEqual(
-            bgg_game.thumbnail, 'https://cf.geekdo-images.com/thumb.jpg',
+            bgg_game.thumbnail,
+            'https://cf.geekdo-images.com/thumb.jpg',
         )
         self.assertEqual(
-            bgg_game.link, 'https://boardgamegeek.com/boardgame/101/',
+            bgg_game.link,
+            'https://boardgamegeek.com/boardgame/101/',
         )
         sparse_game = Game.objects.get(bgg_id=102)
         self.assertIsNone(sparse_game.best_players)
@@ -150,14 +158,16 @@ class SeedDemoCommandTests(TestCase):
         )
 
     def test_seed_reports_invalid_bgg_entry_without_values(self):
-        self.write_bgg_file([
-            {
-                'bgg_id': 201,
-                'name': 'Tajna Gra',
-                'length_minutes': 'SEKRETNA_WARTOSC',
-                'max_players': 4,
-            },
-        ])
+        self.write_bgg_file(
+            [
+                {
+                    'bgg_id': 201,
+                    'name': 'Tajna Gra',
+                    'length_minutes': 'SEKRETNA_WARTOSC',
+                    'max_players': 4,
+                },
+            ]
+        )
 
         _, errors = self.seed()
 
@@ -242,13 +252,16 @@ class SeedDemoCommandTests(TestCase):
         self.assertEqual(session.tables.count(), tables_before)
         self.assertFalse(Game.objects.filter(name=data['name']).exists())
 
-class FetchDemoBggCommandTests(TestCase):
+
+class FetchDemoBggCommandTests(StaticFilesStorageMixin, TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.bgg_path = Path(self.tmp.name) / 'seed_bgg_games.json'
         self.path_patcher = patch.object(
-            fetch_demo_bgg_module, 'SEED_BGG_GAMES_PATH', self.bgg_path,
+            fetch_demo_bgg_module,
+            'SEED_BGG_GAMES_PATH',
+            self.bgg_path,
         )
         self.path_patcher.start()
         self.addCleanup(self.path_patcher.stop)
@@ -268,7 +281,9 @@ class FetchDemoBggCommandTests(TestCase):
         output = StringIO()
 
         with patch.object(
-            fetch_demo_bgg_module, 'fetch_game', return_value=fetched,
+            fetch_demo_bgg_module,
+            'fetch_game',
+            return_value=fetched,
         ) as mocked:
             call_command('fetch_demo_bgg', '301', stdout=output)
 
@@ -283,9 +298,14 @@ class FetchDemoBggCommandTests(TestCase):
         self.assertNotIn('Tajna Gra', output.getvalue())
 
     def test_fetch_merges_existing_entries_by_bgg_id(self):
-        self.bgg_path.write_text(json.dumps([
-            {'bgg_id': 401, 'name': 'Stara gra'},
-        ]), encoding='utf-8')
+        self.bgg_path.write_text(
+            json.dumps(
+                [
+                    {'bgg_id': 401, 'name': 'Stara gra'},
+                ]
+            ),
+            encoding='utf-8',
+        )
         fetched = {
             'bgg_id': 402,
             'name': 'Nowa gra',
@@ -319,10 +339,15 @@ class FetchDemoBggCommandTests(TestCase):
             call_command('fetch_demo_bgg', '301', stdout=StringIO())
 
     def test_fetch_skips_existing_entries_without_integer_bgg_id(self):
-        self.bgg_path.write_text(json.dumps([
-            {'bgg_id': True, 'name': 'Bool'},
-            {'bgg_id': '403', 'name': 'Tekst'},
-        ]), encoding='utf-8')
+        self.bgg_path.write_text(
+            json.dumps(
+                [
+                    {'bgg_id': True, 'name': 'Bool'},
+                    {'bgg_id': '403', 'name': 'Tekst'},
+                ]
+            ),
+            encoding='utf-8',
+        )
         fetched = {'bgg_id': 404, 'name': 'Nowa gra'}
 
         with patch.object(fetch_demo_bgg_module, 'fetch_game', return_value=fetched):
@@ -332,10 +357,14 @@ class FetchDemoBggCommandTests(TestCase):
         self.assertEqual([entry['bgg_id'] for entry in entries], [404])
 
     def test_fetch_reports_bgg_error(self):
-        with patch.object(
-            fetch_demo_bgg_module, 'fetch_game',
-            side_effect=BggError('Nie znaleziono gry.'),
-        ), self.assertRaisesMessage(CommandError, 'Nie znaleziono gry.'):
+        with (
+            patch.object(
+                fetch_demo_bgg_module,
+                'fetch_game',
+                side_effect=BggError('Nie znaleziono gry.'),
+            ),
+            self.assertRaisesMessage(CommandError, 'Nie znaleziono gry.'),
+        ):
             call_command('fetch_demo_bgg', '301', stdout=StringIO())
 
     def test_fetch_drops_entry_without_bgg_id(self):
@@ -345,5 +374,6 @@ class FetchDemoBggCommandTests(TestCase):
             call_command('fetch_demo_bgg', '301', stdout=StringIO())
 
         self.assertEqual(
-            json.loads(self.bgg_path.read_text(encoding='utf-8')), [],
+            json.loads(self.bgg_path.read_text(encoding='utf-8')),
+            [],
         )

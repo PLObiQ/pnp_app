@@ -7,17 +7,20 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     initial = True
 
-    dependencies = [
-    ]
+    dependencies = []
 
     operations = [
         migrations.CreateModel(
             name='Event',
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                (
+                    'id',
+                    models.BigAutoField(
+                        auto_created=True, primary_key=True, serialize=False, verbose_name='ID'
+                    ),
+                ),
                 ('name', models.CharField(max_length=200)),
                 ('is_archived', models.BooleanField(default=False)),
                 ('created_at', models.DateTimeField(auto_now_add=True)),
@@ -29,13 +32,25 @@ class Migration(migrations.Migration):
         migrations.CreateModel(
             name='EventDay',
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                (
+                    'id',
+                    models.BigAutoField(
+                        auto_created=True, primary_key=True, serialize=False, verbose_name='ID'
+                    ),
+                ),
                 ('day_index', models.PositiveIntegerField()),
                 ('day_date', models.DateField(blank=True, null=True)),
                 ('day_name', models.CharField(blank=True, max_length=120)),
                 ('start_time', models.TimeField(default=datetime.time(10, 0))),
                 ('end_time', models.TimeField(default=datetime.time(22, 0))),
-                ('event', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='days', to='boards.event')),
+                (
+                    'event',
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name='days',
+                        to='boards.event',
+                    ),
+                ),
             ],
             options={
                 'ordering': ['day_index'],
@@ -44,11 +59,30 @@ class Migration(migrations.Migration):
         migrations.CreateModel(
             name='GameTable',
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                (
+                    'id',
+                    models.BigAutoField(
+                        auto_created=True, primary_key=True, serialize=False, verbose_name='ID'
+                    ),
+                ),
                 ('table_number', models.PositiveIntegerField()),
                 ('table_name', models.CharField(blank=True, max_length=120)),
-                ('day', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='tables', to='boards.eventday')),
-                ('event', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='tables', to='boards.event')),
+                (
+                    'day',
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name='tables',
+                        to='boards.eventday',
+                    ),
+                ),
+                (
+                    'event',
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name='tables',
+                        to='boards.event',
+                    ),
+                ),
             ],
             options={
                 'ordering': ['table_number'],
@@ -57,7 +91,12 @@ class Migration(migrations.Migration):
         migrations.CreateModel(
             name='Game',
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                (
+                    'id',
+                    models.BigAutoField(
+                        auto_created=True, primary_key=True, serialize=False, verbose_name='ID'
+                    ),
+                ),
                 ('name', models.CharField(max_length=200)),
                 ('length_minutes', models.PositiveIntegerField(default=60)),
                 ('weight', models.FloatField(default=1)),
@@ -68,7 +107,14 @@ class Migration(migrations.Migration):
                 ('brings_name', models.CharField(blank=True, max_length=120)),
                 ('comment', models.TextField(blank=True)),
                 ('created_at', models.DateTimeField(auto_now_add=True)),
-                ('table', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='games', to='boards.gametable')),
+                (
+                    'table',
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name='games',
+                        to='boards.gametable',
+                    ),
+                ),
             ],
             options={
                 'ordering': ['start_time', 'created_at'],
@@ -77,12 +123,24 @@ class Migration(migrations.Migration):
         migrations.CreateModel(
             name='Player',
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                (
+                    'id',
+                    models.BigAutoField(
+                        auto_created=True, primary_key=True, serialize=False, verbose_name='ID'
+                    ),
+                ),
                 ('name', models.CharField(max_length=120)),
                 ('email', models.EmailField(blank=True, max_length=254)),
                 ('is_reserve', models.BooleanField(default=False)),
                 ('created_at', models.DateTimeField(auto_now_add=True)),
-                ('game', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='players', to='boards.game')),
+                (
+                    'game',
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name='players',
+                        to='boards.game',
+                    ),
+                ),
             ],
             options={
                 'ordering': ['created_at', 'pk'],
@@ -90,10 +148,14 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name='eventday',
-            constraint=models.UniqueConstraint(fields=('event', 'day_index'), name='unique_day_index_per_event'),
+            constraint=models.UniqueConstraint(
+                fields=('event', 'day_index'), name='unique_day_index_per_event'
+            ),
         ),
         migrations.AddConstraint(
             model_name='gametable',
-            constraint=models.UniqueConstraint(fields=('day', 'table_number'), name='unique_table_number_per_day'),
+            constraint=models.UniqueConstraint(
+                fields=('day', 'table_number'), name='unique_table_number_per_day'
+            ),
         ),
     ]

@@ -3,6 +3,8 @@ from datetime import timedelta
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxLengthValidator, MaxValueValidator, MinValueValidator
 from django.db import models, transaction
+from django.db.models.functions import Length
+from django.db.models.lookups import LessThanOrEqual
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
 from django.urls import reverse
@@ -29,7 +31,11 @@ def _local(value):
 
 
 def game_schedule_error(start_datetime, length_minutes, session):
-    """Return (field, message) when a game does not fit inside its session."""
+    """Zwróć błąd, gdy gra nie mieści się w sesji.
+
+    Niezmiennik: koniec gry nie przekracza końca sesji; przechwytywany jest
+    też OverflowError przy skrajnych datach.
+    """
     if not start_datetime or not length_minutes or session is None:
         return None
     if start_datetime < session.start_datetime:
@@ -48,11 +54,7 @@ def game_validation_errors(game, session=None):
     errors = {}
     if game.min_players and game.max_players and game.min_players > game.max_players:
         errors['min_players'] = 'Minimalna liczba graczy nie może przekraczać maksymalnej.'
-    if (
-        game.reservation_threshold is None
-        and game.best_players
-        and game.max_players
-    ):
+    if game.reservation_threshold is None and game.best_players and game.max_players:
         game.reservation_threshold = min(game.best_players, game.max_players)
     if game.reservation_threshold is not None:
         if game.reservation_threshold < 1:
@@ -69,7 +71,9 @@ def game_validation_errors(game, session=None):
                 f'zapisanych graczy ({active_count}).'
             )
     schedule_error = game_schedule_error(
-        game.start_datetime, game.length_minutes, session,
+        game.start_datetime,
+        game.length_minutes,
+        session,
     )
     if schedule_error:
         errors[schedule_error[0]] = schedule_error[1]
@@ -129,9 +133,9 @@ class EventSession(models.Model):
         if not self.start_datetime or not self.end_datetime:
             return
         if self.end_datetime <= self.start_datetime:
-            raise ValidationError({
-                'end_datetime': 'Koniec sesji musi być późniejszy niż początek.'
-            })
+            raise ValidationError(
+                {'end_datetime': 'Koniec sesji musi być późniejszy niż początek.'}
+            )
         if not self.event_id:
             return
         overlapping = EventSession.objects.filter(
@@ -142,15 +146,15 @@ class EventSession(models.Model):
         if self.pk:
             overlapping = overlapping.exclude(pk=self.pk)
         if overlapping.exists():
-            raise ValidationError(
-                'Sesje tego wydarzenia nie mogą się nakładać czasowo.'
-            )
+            raise ValidationError('Sesje tego wydarzenia nie mogą się nakładać czasowo.')
         if self.pk:
             invalid_games = [
                 game.name
                 for game in Game.objects.filter(table__session_id=self.pk)
                 if game_schedule_error(
-                    game.start_datetime, game.length_minutes, self,
+                    game.start_datetime,
+                    game.length_minutes,
+                    self,
                 )
             ]
             if invalid_games:
@@ -205,17 +209,20 @@ class GameTable(models.Model):
         if not self.is_spontaneous or not self.session_id:
             return
         other_spontaneous = GameTable.objects.filter(
-            session_id=self.session_id, is_spontaneous=True,
+            session_id=self.session_id,
+            is_spontaneous=True,
         )
         if self.pk:
             other_spontaneous = other_spontaneous.exclude(pk=self.pk)
         if other_spontaneous.count() >= SPONTANEOUS_TABLE_COUNT:
-            raise ValidationError({
-                'is_spontaneous': (
-                    'Na jedną sesję przypadają dokładnie '
-                    f'{SPONTANEOUS_TABLE_COUNT} stoły spontaniczne.'
-                )
-            })
+            raise ValidationError(
+                {
+                    'is_spontaneous': (
+                        'Na jedną sesję przypadają dokładnie '
+                        f'{SPONTANEOUS_TABLE_COUNT} stoły spontaniczne.'
+                    )
+                }
+            )
 
     @property
     def label(self):
@@ -271,6 +278,72 @@ class Game(models.Model):
 
     class Meta:
         ordering = ['start_datetime', 'created_at']
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(
+                    length_minutes__gte=GAME_MIN_LENGTH_MINUTES,
+                    length_minutes__lte=GAME_MAX_LENGTH_MINUTES,
+                ),
+                name='game_length_minutes_range',
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    max_players__gte=GAME_MIN_PLAYERS,
+                    max_players__lte=GAME_MAX_PLAYERS,
+                ),
+                name='game_max_players_range',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(min_players__isnull=True)
+                    | models.Q(
+                        min_players__gte=GAME_MIN_PLAYERS,
+                        min_players__lte=GAME_MAX_PLAYERS,
+                    )
+                ),
+                name='game_min_players_range',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(best_players__isnull=True)
+                    | models.Q(
+                        best_players__gte=GAME_MIN_PLAYERS,
+                        best_players__lte=GAME_MAX_PLAYERS,
+                    )
+                ),
+                name='game_best_players_range',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(reservation_threshold__isnull=True)
+                    | models.Q(
+                        reservation_threshold__gte=GAME_MIN_PLAYERS,
+                        reservation_threshold__lte=GAME_MAX_PLAYERS,
+                    )
+                ),
+                name='game_reservation_threshold_range',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(min_players__isnull=True)
+                    | models.Q(min_players__lte=models.F('max_players'))
+                ),
+                name='game_min_players_lte_max_players',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(reservation_threshold__isnull=True)
+                    | models.Q(
+                        reservation_threshold__lte=models.F('max_players'),
+                    )
+                ),
+                name='game_reservation_threshold_lte_max_players',
+            ),
+            models.CheckConstraint(
+                condition=LessThanOrEqual(Length('comment'), models.Value(GAME_COMMENT_MAX_LENGTH)),
+                name='game_comment_max_length',
+            ),
+        ]
 
     def __str__(self):
         return self.name
@@ -403,6 +476,10 @@ class Game(models.Model):
         return range(self.free_seats)
 
     def promote_from_reserve(self):
+        """Awansuj rezerwy w kolejności zgłoszeń, dopóki są wolne miejsca.
+
+        Niezmiennik: liczba aktywnych graczy nie przekracza limitu miejsc.
+        """
         while self.active_players.count() < self.max_players:
             next_player = self.reserve_players.order_by('created_at', 'pk').first()
             if next_player is None:
@@ -414,13 +491,16 @@ class Game(models.Model):
         return self.players.filter(normalized_name=normalized_name).exists()
 
     def add_player(self, name, email=''):
+        """Dodaj gracza, blokując wiersz gry i pilnując unikalności imienia.
+
+        Gdy brakuje miejsc, gracz trafia do rezerwy; konflikt imienia
+        podnosi ValidationError, a wyścig w bazie łapie IntegrityError.
+        """
         normalized_name = self.normalize_player_name(name)
         with transaction.atomic():
             game = Game.objects.select_for_update().get(pk=self.pk)
             if game._player_name_exists(normalized_name):
-                raise ValidationError(
-                    'Osoba o tym imieniu jest już zapisana na tę grę.'
-                )
+                raise ValidationError('Osoba o tym imieniu jest już zapisana na tę grę.')
             is_reserve = game.active_players.count() >= game.max_players
             return Player.objects.create(
                 game=game,
@@ -474,13 +554,18 @@ class Player(models.Model):
             active = Player.objects.filter(game_id=self.game_id, is_reserve=False)
             if self.pk:
                 active = active.exclude(pk=self.pk)
-            max_players = Game.objects.filter(pk=self.game_id).values_list(
-                'max_players', flat=True,
-            ).first()
+            max_players = (
+                Game.objects.filter(pk=self.game_id)
+                .values_list(
+                    'max_players',
+                    flat=True,
+                )
+                .first()
+            )
             if max_players is not None and active.count() >= max_players:
-                raise ValidationError({
-                    'is_reserve': 'Brak wolnych miejsc. Dodaj gracza na rezerwę.'
-                })
+                raise ValidationError(
+                    {'is_reserve': 'Brak wolnych miejsc. Dodaj gracza na rezerwę.'}
+                )
 
 
 def next_table_number(session):
@@ -492,17 +577,17 @@ def next_table_number(session):
 
 
 def ensure_spontaneous_tables(session):
-    """Ensure the session has its fixed set of spontaneous tables and games."""
+    """Odtwórz brakujące stoły i gry spontaniczne sesji.
+
+    Niezmiennik: sesja ma stałą liczbę stołów spontanicznych, a każdy z nich
+    ma grę, więc późniejsze zapisy nie trafiają na puste stoły.
+    """
     with transaction.atomic():
         session = EventSession.objects.select_for_update().get(pk=session.pk)
         tables = list(
-            session.tables.select_for_update()
-            .filter(is_spontaneous=True)
-            .order_by('table_number')
+            session.tables.select_for_update().filter(is_spontaneous=True).order_by('table_number')
         )
-        total_minutes = int(
-            (session.end_datetime - session.start_datetime).total_seconds() // 60
-        )
+        total_minutes = int((session.end_datetime - session.start_datetime).total_seconds() // 60)
         game_length = min(60, total_minutes) if total_minutes > 0 else 1
         for table in tables:
             if not table.games.exists():
@@ -533,7 +618,11 @@ def ensure_spontaneous_tables(session):
 
 @receiver(post_delete, sender=Player)
 def promote_reserve_after_player_delete(sender, instance, **kwargs):
-    """Promote the next reserve whenever an active player is deleted."""
+    """Awansuj rezerwę po usunięciu aktywnego gracza.
+
+    Sygnał ignoruje rezerwy i osierocone wpisy, żeby kasowanie stołu nie
+    próbowało promować graczy bez istniejącej gry.
+    """
     if instance.is_reserve or not instance.game_id:
         return
     try:

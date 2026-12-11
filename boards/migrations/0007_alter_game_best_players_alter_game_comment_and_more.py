@@ -5,7 +5,6 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ('boards', '0006_game_bgg_fields'),
     ]
@@ -14,31 +13,66 @@ class Migration(migrations.Migration):
         migrations.AlterField(
             model_name='game',
             name='best_players',
-            field=models.PositiveIntegerField(blank=True, null=True, validators=[django.core.validators.MinValueValidator(1), django.core.validators.MaxValueValidator(99)]),
+            field=models.PositiveIntegerField(
+                blank=True,
+                null=True,
+                validators=[
+                    django.core.validators.MinValueValidator(1),
+                    django.core.validators.MaxValueValidator(99),
+                ],
+            ),
         ),
         migrations.AlterField(
             model_name='game',
             name='comment',
-            field=models.TextField(blank=True, validators=[django.core.validators.MaxLengthValidator(2000)]),
+            field=models.TextField(
+                blank=True, validators=[django.core.validators.MaxLengthValidator(2000)]
+            ),
         ),
         migrations.AlterField(
             model_name='game',
             name='length_minutes',
-            field=models.PositiveIntegerField(default=60, validators=[django.core.validators.MinValueValidator(5), django.core.validators.MaxValueValidator(1440)]),
+            field=models.PositiveIntegerField(
+                default=60,
+                validators=[
+                    django.core.validators.MinValueValidator(5),
+                    django.core.validators.MaxValueValidator(1440),
+                ],
+            ),
         ),
         migrations.AlterField(
             model_name='game',
             name='max_players',
-            field=models.PositiveIntegerField(default=4, validators=[django.core.validators.MinValueValidator(1), django.core.validators.MaxValueValidator(99)]),
+            field=models.PositiveIntegerField(
+                default=4,
+                validators=[
+                    django.core.validators.MinValueValidator(1),
+                    django.core.validators.MaxValueValidator(99),
+                ],
+            ),
         ),
         migrations.AlterField(
             model_name='game',
             name='min_players',
-            field=models.PositiveIntegerField(blank=True, null=True, validators=[django.core.validators.MinValueValidator(1), django.core.validators.MaxValueValidator(99)]),
+            field=models.PositiveIntegerField(
+                blank=True,
+                null=True,
+                validators=[
+                    django.core.validators.MinValueValidator(1),
+                    django.core.validators.MaxValueValidator(99),
+                ],
+            ),
         ),
         migrations.AlterField(
             model_name='game',
             name='reservation_threshold',
-            field=models.PositiveIntegerField(blank=True, null=True, validators=[django.core.validators.MinValueValidator(1), django.core.validators.MaxValueValidator(99)]),
+            field=models.PositiveIntegerField(
+                blank=True,
+                null=True,
+                validators=[
+                    django.core.validators.MinValueValidator(1),
+                    django.core.validators.MaxValueValidator(99),
+                ],
+            ),
         ),
     ]

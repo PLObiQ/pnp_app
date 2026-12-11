@@ -4,7 +4,6 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ('boards', '0009_create_spontaneous_tables_for_existing_sessions'),
     ]
@@ -13,6 +12,8 @@ class Migration(migrations.Migration):
         migrations.AlterField(
             model_name='player',
             name='email',
-            field=models.EmailField(blank=True, help_text='Opcjonalnie. Adres widzi tylko organizator.', max_length=254),
+            field=models.EmailField(
+                blank=True, help_text='Opcjonalnie. Adres widzi tylko organizator.', max_length=254
+            ),
         ),
     ]

@@ -140,9 +140,7 @@ class Command(BaseCommand):
         )
 
         for index, data in enumerate(FICTIONAL_GAMES):
-            session = (
-                session_one if index < SESSION_ONE_GAME_COUNT else session_two
-            )
+            session = session_one if index < SESSION_ONE_GAME_COUNT else session_two
             self._create_game(session, data, data['players'])
 
         for index, bgg_game in enumerate(bgg_games):
@@ -195,9 +193,7 @@ class Command(BaseCommand):
             field = 'gra'
             if hasattr(exc, 'message_dict') and exc.message_dict:
                 field = next(iter(exc.message_dict))
-            self.stderr.write(
-                self.style.WARNING(f'Pominięto grę: pole {field}.')
-            )
+            self.stderr.write(self.style.WARNING(f'Pominięto grę: pole {field}.'))
             return None
         game.save()
         for player_name in players:
@@ -212,8 +208,7 @@ class Command(BaseCommand):
         except (OSError, json.JSONDecodeError):
             self.stderr.write(
                 self.style.WARNING(
-                    'Nie można odczytać pliku seed_bgg_games.json. '
-                    'Utworzono tylko gry fikcyjne.'
+                    'Nie można odczytać pliku seed_bgg_games.json. Utworzono tylko gry fikcyjne.'
                 )
             )
             return []
@@ -230,11 +225,7 @@ class Command(BaseCommand):
         for index, entry in enumerate(payload, start=1):
             cleaned, field = _clean_bgg_entry(entry)
             if field:
-                self.stderr.write(
-                    self.style.WARNING(
-                        f'Pominięto wpis {index}: pole {field}.'
-                    )
-                )
+                self.stderr.write(self.style.WARNING(f'Pominięto wpis {index}: pole {field}.'))
                 continue
             games.append(cleaned)
         return games

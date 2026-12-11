@@ -1,0 +1,18 @@
+{% load static %}
+  <header class="sticky top-0 z-40 border-b border-base-300 bg-base-100/90 backdrop-blur">
+    <div class="navbar mx-auto min-h-0 w-full max-w-6xl gap-2 px-4 py-3 sm:px-6 lg:px-8">
+      <div class="navbar-start w-auto flex-1">
+        <a class="flex items-center gap-3 rounded-box p-1 pr-2 transition hover:bg-base-200" href="{% url 'boards:index' %}">
+          <img class="h-12 w-12 shrink-0 object-contain sm:h-14 sm:w-14" src="{% static 'boards/logo_bez_tla.png' %}" alt="Logo Przystań na planszówkę">
+          <span class="flex flex-col leading-tight">
+            <span class="font-display text-lg font-bold sm:text-xl">Przystań na planszówkę</span>
+            <span class="hidden text-[0.65rem] uppercase tracking-[0.18em] text-base-content/70 sm:block">klub gier planszowych · Pruszków</span>
+          </span>
+        </a>
+      </div>
+      <div class="navbar-end w-auto gap-1 sm:gap-2">
+        <a class="btn btn-ghost btn-sm" href="{% url 'boards:index' %}">Wydarzenia</a>
+        <a class="btn btn-neutral btn-sm" href="/admin/">Panel organizatora</a>
+      </div>
+    </div>
+  </header>

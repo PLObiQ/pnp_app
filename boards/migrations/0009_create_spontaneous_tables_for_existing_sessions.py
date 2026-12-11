@@ -13,12 +13,11 @@ def create_spontaneous_tables(apps, schema_editor):
     for session in EventSession.objects.all().iterator():
         tables = list(
             GameTable.objects.filter(
-                session_id=session.pk, is_spontaneous=True,
+                session_id=session.pk,
+                is_spontaneous=True,
             ).order_by('table_number')
         )
-        total_minutes = int(
-            (session.end_datetime - session.start_datetime).total_seconds() // 60
-        )
+        total_minutes = int((session.end_datetime - session.start_datetime).total_seconds() // 60)
         game_length = min(60, total_minutes) if total_minutes > 0 else 1
         for table in tables:
             if not Game.objects.filter(table_id=table.pk).exists():
@@ -32,7 +31,8 @@ def create_spontaneous_tables(apps, schema_editor):
 
         used = set(
             GameTable.objects.filter(session_id=session.pk).values_list(
-                'table_number', flat=True,
+                'table_number',
+                flat=True,
             )
         )
         missing = SPONTANEOUS_TABLE_COUNT - len(tables)
@@ -58,7 +58,6 @@ def create_spontaneous_tables(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ('boards', '0008_player_normalized_name_and_more'),
     ]

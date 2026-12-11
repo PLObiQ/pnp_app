@@ -12,16 +12,20 @@ from .models import (
 )
 from .services.bgg import sanitize_bgg_image_url
 
+JOIN_NAME_MAX_LENGTH = 120
+
 
 class CreateTableForm(forms.Form):
     bgg_query = forms.CharField(
         required=False,
         max_length=500,
         label='ID lub URL gry z BoardGameGeek',
-        widget=forms.TextInput(attrs={
-            'class': 'input w-full',
-            'placeholder': 'np. 459928 lub https://boardgamegeek.com/boardgame/459928/',
-        }),
+        widget=forms.TextInput(
+            attrs={
+                'class': 'input w-full',
+                'placeholder': 'np. 459928 lub https://boardgamegeek.com/boardgame/459928/',
+            }
+        ),
     )
     session = forms.ModelChoiceField(
         queryset=EventSession.objects.none(),
@@ -112,6 +116,7 @@ class CreateTableForm(forms.Form):
     )
     link = forms.URLField(
         required=False,
+        assume_scheme='https',
         label='Link do gry',
         widget=forms.URLInput(attrs={'class': 'input w-full', 'placeholder': 'https://...'}),
     )
@@ -131,7 +136,8 @@ class CreateTableForm(forms.Form):
         self.event = event
         if event is not None:
             self.fields['session'].queryset = event.sessions.all().order_by(
-                'start_datetime', 'pk',
+                'start_datetime',
+                'pk',
             )
 
     def clean_weight(self):
@@ -182,8 +188,12 @@ class CreateTableForm(forms.Form):
 
 class JoinForm(forms.Form):
     name = forms.CharField(
-        max_length=120,
+        max_length=JOIN_NAME_MAX_LENGTH,
         label='Imię lub nick',
+        error_messages={
+            'required': 'Podaj imię, żeby się zapisać.',
+            'max_length': (f'Imię może mieć maksymalnie {JOIN_NAME_MAX_LENGTH} znaków.'),
+        },
         widget=forms.TextInput(
             attrs={'class': 'input w-full', 'placeholder': 'Twoje imię lub nick'},
         ),
@@ -192,5 +202,6 @@ class JoinForm(forms.Form):
         required=False,
         label='E-mail',
         help_text='Opcjonalnie. Adres widzi tylko organizator.',
+        error_messages={'invalid': 'Podaj poprawny adres e-mail.'},
         widget=forms.EmailInput(attrs={'placeholder': 'Opcjonalnie'}),
     )

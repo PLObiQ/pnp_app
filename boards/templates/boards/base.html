@@ -15,23 +15,7 @@
 <body class="flex min-h-screen flex-col bg-base-100 text-base-content antialiased">
   <div class="brand-stripe h-1.5 w-full shrink-0" aria-hidden="true"></div>
 
-  <header class="sticky top-0 z-40 border-b border-base-300 bg-base-100/90 backdrop-blur">
-    <div class="navbar mx-auto min-h-0 w-full max-w-6xl gap-2 px-4 py-3 sm:px-6 lg:px-8">
-      <div class="navbar-start w-auto flex-1">
-        <a class="flex items-center gap-3 rounded-box p-1 pr-2 transition hover:bg-base-200" href="{% url 'boards:index' %}">
-          <img class="h-12 w-12 shrink-0 object-contain sm:h-14 sm:w-14" src="{% static 'boards/logo_bez_tla.png' %}" alt="Logo Przystań na planszówkę">
-          <span class="flex flex-col leading-tight">
-            <span class="font-display text-lg font-bold sm:text-xl">Przystań na planszówkę</span>
-            <span class="hidden text-[0.65rem] uppercase tracking-[0.18em] text-base-content/70 sm:block">klub gier planszowych · Pruszków</span>
-          </span>
-        </a>
-      </div>
-      <div class="navbar-end w-auto gap-1 sm:gap-2">
-        <a class="btn btn-ghost btn-sm" href="{% url 'boards:index' %}">Wydarzenia</a>
-        <a class="btn btn-neutral btn-sm" href="/admin/">Panel organizatora</a>
-      </div>
-    </div>
-  </header>
+  {% include 'boards/_site_header.html' %}
 
   {% if messages %}
     <div class="mx-auto w-full max-w-6xl px-4 pt-4 sm:px-6 lg:px-8">
@@ -49,22 +33,6 @@
     {% block content %}{% endblock %}
   </main>
 
-  <footer class="border-t border-neutral/20 bg-neutral text-neutral-content">
-    <div class="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-6 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
-      <div class="flex items-center gap-3">
-        <img class="h-10 w-10 rounded-full bg-white object-contain" src="{% static 'boards/logo_biale_tlo.png' %}" alt="">
-        <div>
-          <p class="font-display text-base font-bold">Przystań na planszówkę</p>
-          <p class="text-xs text-neutral-content/70">Klub gier planszowych w Pruszkowie · od 2022</p>
-        </div>
-      </div>
-      <div class="flex flex-col items-center gap-2">
-        <p class="text-center text-xs text-neutral-content/60">Wydarzenia, stoły i zapisy w jednym miejscu.</p>
-        <a class="inline-flex rounded bg-white p-1.5" href="https://boardgamegeek.com" target="_blank" rel="noopener noreferrer">
-          <img class="h-8 w-auto" src="{% static 'boards/powered_by_bgg.png' %}" alt="Powered by BoardGameGeek">
-        </a>
-      </div>
-    </div>
-  </footer>
+  {% include 'boards/_site_footer.html' %}
 </body>
 </html>

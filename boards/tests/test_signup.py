@@ -14,10 +14,10 @@ from boards.models import (
     Player,
 )
 
-from .helpers import DAY_ONE, DAY_TWO, aware
+from .helpers import DAY_ONE, DAY_TWO, StaticFilesStorageMixin, aware
 
 
-class GameSignupTests(TestCase):
+class GameSignupTests(StaticFilesStorageMixin, TestCase):
     def setUp(self):
         cache.clear()
         self.event = Event.objects.create(name='Testowe granie')
@@ -27,7 +27,8 @@ class GameSignupTests(TestCase):
             end_datetime=aware(DAY_ONE, 23),
         )
         self.table = GameTable.objects.create(
-            session=self.session, table_number=3,
+            session=self.session,
+            table_number=3,
         )
         self.game = Game.objects.create(
             table=self.table,
@@ -124,9 +125,46 @@ class GameSignupTests(TestCase):
         self.assertIn(self.game.players.first().pk, self.client.session['player_ids'])
 
     def test_join_view_requires_name(self):
-        response = self.client.post(reverse('boards:join', args=[self.game.pk]), {'name': ''})
+        response = self.client.post(
+            reverse('boards:join', args=[self.game.pk]),
+            {'name': ''},
+            follow=True,
+        )
         self.assertRedirects(response, self.game.get_absolute_url())
         self.assertEqual(self.game.players.count(), 0)
+        self.assertContains(response, 'Podaj imię, żeby się zapisać.')
+
+    def test_join_view_reports_invalid_email(self):
+        response = self.client.post(
+            reverse('boards:join', args=[self.game.pk]),
+            {'name': 'Ala', 'email': 'zly-adres'},
+            follow=True,
+        )
+
+        self.assertEqual(self.game.players.count(), 0)
+        self.assertContains(response, 'Podaj poprawny adres e-mail.')
+
+    def test_join_view_reports_too_long_name(self):
+        response = self.client.post(
+            reverse('boards:join', args=[self.game.pk]),
+            {'name': 'x' * 121},
+            follow=True,
+        )
+
+        self.assertEqual(self.game.players.count(), 0)
+        self.assertContains(response, 'Imię może mieć maksymalnie 120 znaków.')
+
+    def test_join_form_partial_is_used_on_board_and_detail(self):
+        board_response = self.client.get(
+            reverse('boards:board', args=[self.event.pk]),
+        )
+        detail_response = self.client.get(
+            reverse('boards:game_detail', args=[self.game.pk]),
+        )
+
+        for response in (board_response, detail_response):
+            self.assertTemplateUsed(response, 'boards/_join_form.html')
+            self.assertContains(response, 'maxlength="120"')
 
     def test_join_view_redirects_to_safe_next_url(self):
         response = self.client.post(
@@ -186,7 +224,8 @@ class GameSignupTests(TestCase):
 
     def test_same_name_is_allowed_in_different_games(self):
         other_table = GameTable.objects.create(
-            session=self.session, table_number=4,
+            session=self.session,
+            table_number=4,
         )
         other_game = Game.objects.create(
             table=other_table,
@@ -224,7 +263,8 @@ class GameSignupTests(TestCase):
             )
         self.assertEqual(self.game.players.count(), 1)
         self.assertContains(
-            response, 'Osoba o tym imieniu jest już zapisana na tę grę.',
+            response,
+            'Osoba o tym imieniu jest już zapisana na tę grę.',
         )
 
     def test_leave_view_removes_own_signup(self):
@@ -281,7 +321,8 @@ class GameSignupTests(TestCase):
         self.assertLess(events.index(early), events.index(late))
         self.assertLess(events.index(self.event), events.index(late))
 
-class SeatManagementTests(TestCase):
+
+class SeatManagementTests(StaticFilesStorageMixin, TestCase):
     def setUp(self):
         self.event = Event.objects.create(name='Miejsca')
         self.session = EventSession.objects.create(
@@ -290,7 +331,8 @@ class SeatManagementTests(TestCase):
             end_datetime=aware(DAY_ONE, 23),
         )
         self.table = GameTable.objects.create(
-            session=self.session, table_number=3,
+            session=self.session,
+            table_number=3,
         )
         self.game = Game.objects.create(
             table=self.table,

@@ -102,10 +102,7 @@ SECURE_HSTS_SECONDS = int(os.getenv('DJANGO_SECURE_HSTS_SECONDS', '0'))
 SECURE_HSTS_INCLUDE_SUBDOMAINS = SECURE_HSTS_SECONDS > 0
 SECURE_HSTS_PRELOAD = False
 SECURE_REFERRER_POLICY = 'same-origin'
-
-TRUSTED_PROXY_IPS = {
-    ip.strip() for ip in os.getenv('DJANGO_TRUSTED_PROXY_IPS', '').split(',') if ip.strip()
-}
+SECURE_REDIRECT_EXEMPT = [r'^healthz$']
 
 PROXY_HOPS = int(os.getenv('DJANGO_PROXY_HOPS', '0'))
 
@@ -130,18 +127,25 @@ INSTALLED_APPS = [
     'boards',
 ]
 
-MIDDLEWARE = [
-    'django.middleware.security.SecurityMiddleware',
-    'whitenoise.middleware.WhiteNoiseMiddleware',
-    'config.middleware.ContentSecurityPolicyMiddleware',
-    'django.contrib.sessions.middleware.SessionMiddleware',
-    'django.middleware.common.CommonMiddleware',
-    'django.middleware.csrf.CsrfViewMiddleware',
-    'django.contrib.auth.middleware.AuthenticationMiddleware',
-    'django.contrib.messages.middleware.MessageMiddleware',
-    'django.middleware.clickjacking.XFrameOptionsMiddleware',
-    'axes.middleware.AxesMiddleware',
-]
+
+def build_middleware(debug):
+    middleware = [
+        'django.middleware.security.SecurityMiddleware',
+        'config.middleware.ContentSecurityPolicyMiddleware',
+        'django.contrib.sessions.middleware.SessionMiddleware',
+        'django.middleware.common.CommonMiddleware',
+        'django.middleware.csrf.CsrfViewMiddleware',
+        'django.contrib.auth.middleware.AuthenticationMiddleware',
+        'django.contrib.messages.middleware.MessageMiddleware',
+        'django.middleware.clickjacking.XFrameOptionsMiddleware',
+        'axes.middleware.AxesMiddleware',
+    ]
+    if not debug:
+        middleware.insert(1, 'whitenoise.middleware.WhiteNoiseMiddleware')
+    return middleware
+
+
+MIDDLEWARE = build_middleware(DEBUG)
 
 AUTHENTICATION_BACKENDS = [
     'axes.backends.AxesStandaloneBackend',

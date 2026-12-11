@@ -2,7 +2,6 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ('boards', '0004_migrate_session_and_game_datetimes'),
     ]

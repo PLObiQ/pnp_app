@@ -11,6 +11,8 @@ max-positional-args = 6
 
 [tool.ruff.lint.per-file-ignores]
 "boards/tests/**" = ["PLR2004", "S106"]
-"boards/test_bgg.py" = ["PLR2004", "S106"]
 "manage.py" = ["PLC0415"]
 "boards/migrations/**" = ["E501"]
+
+[tool.ruff.format]
+quote-style = "single"

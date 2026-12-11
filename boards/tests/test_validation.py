@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta
 
 from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
 from django.test import TestCase
 from django.utils import timezone
 
@@ -15,10 +16,10 @@ from boards.models import (
     promote_reserve_after_player_delete,
 )
 
-from .helpers import DAY_ONE, DAY_TWO, aware
+from .helpers import DAY_ONE, DAY_TWO, StaticFilesStorageMixin, aware
 
 
-class SessionValidationTests(TestCase):
+class SessionValidationTests(StaticFilesStorageMixin, TestCase):
     def setUp(self):
         self.event = Event.objects.create(name='Sesje')
 
@@ -28,7 +29,7 @@ class SessionValidationTests(TestCase):
             start_datetime=aware(DAY_ONE, 10),
             end_datetime=aware(DAY_ONE, 22),
         )
-        session.full_clean()
+        self.assertIsNone(session.full_clean())
 
     def test_overnight_session_is_valid(self):
         session = EventSession(
@@ -36,7 +37,7 @@ class SessionValidationTests(TestCase):
             start_datetime=aware(DAY_ONE, 20),
             end_datetime=aware(DAY_TWO, 6),
         )
-        session.full_clean()
+        self.assertIsNone(session.full_clean())
 
     def test_multi_day_session_is_valid(self):
         session = EventSession(
@@ -44,7 +45,7 @@ class SessionValidationTests(TestCase):
             start_datetime=aware(DAY_ONE, 8),
             end_datetime=aware(DAY_ONE + timedelta(days=2), 15),
         )
-        session.full_clean()
+        self.assertIsNone(session.full_clean())
 
     def test_end_must_be_after_start(self):
         session = EventSession(
@@ -80,7 +81,7 @@ class SessionValidationTests(TestCase):
             start_datetime=aware(DAY_ONE, 14),
             end_datetime=aware(DAY_ONE, 16),
         )
-        touching.full_clean()
+        self.assertIsNone(touching.full_clean())
 
     def test_sessions_from_different_events_may_overlap(self):
         other_event = Event.objects.create(name='Inne')
@@ -94,9 +95,10 @@ class SessionValidationTests(TestCase):
             start_datetime=aware(DAY_ONE, 10),
             end_datetime=aware(DAY_ONE, 14),
         )
-        other.full_clean()
+        self.assertIsNone(other.full_clean())
 
-class GameValidationTests(TestCase):
+
+class GameValidationTests(StaticFilesStorageMixin, TestCase):
     def setUp(self):
         self.event = Event.objects.create(name='Walidacja gier')
         self.session = EventSession.objects.create(
@@ -105,7 +107,8 @@ class GameValidationTests(TestCase):
             end_datetime=aware(DAY_TWO, 6),
         )
         self.table = GameTable.objects.create(
-            session=self.session, table_number=3,
+            session=self.session,
+            table_number=3,
         )
 
     def _game(self, start, length=120):
@@ -119,7 +122,7 @@ class GameValidationTests(TestCase):
 
     def test_game_fully_inside_overnight_session_is_valid(self):
         game = self._game(aware(DAY_ONE, 23), 180)
-        game.full_clean()
+        self.assertIsNone(game.full_clean())
 
     def test_game_crossing_midnight_is_valid(self):
         game = self._game(aware(DAY_ONE, 23), 240)
@@ -138,7 +141,7 @@ class GameValidationTests(TestCase):
 
     def test_game_ending_exactly_at_session_boundary_is_valid(self):
         game = self._game(aware(DAY_TWO, 4), 120)
-        game.full_clean()
+        self.assertIsNone(game.full_clean())
 
     def test_game_in_gap_between_sessions_is_rejected(self):
         session = EventSession.objects.create(
@@ -147,7 +150,8 @@ class GameValidationTests(TestCase):
             end_datetime=aware(DAY_ONE + timedelta(days=2), 15),
         )
         table = GameTable.objects.create(
-            session=session, table_number=3,
+            session=session,
+            table_number=3,
         )
         game = Game(
             table=table,
@@ -180,11 +184,11 @@ class GameValidationTests(TestCase):
 
     def test_minimum_length_is_accepted(self):
         game = self._game(aware(DAY_ONE, 20), 5)
-        game.clean_fields()
+        self.assertIsNone(game.clean_fields())
 
     def test_maximum_length_is_accepted(self):
         game = self._game(aware(DAY_ONE, 20), 1440)
-        game.clean_fields()
+        self.assertIsNone(game.clean_fields())
 
     def test_length_above_maximum_is_rejected(self):
         game = self._game(aware(DAY_ONE, 20), 1441)
@@ -210,7 +214,8 @@ class GameValidationTests(TestCase):
 
     def test_start_datetime_overflow_is_rejected(self):
         game = self._game(
-            timezone.make_aware(datetime(9999, 12, 31, 23, 59)), 60,
+            timezone.make_aware(datetime(9999, 12, 31, 23, 59)),
+            60,
         )
         with self.assertRaises(ValidationError):
             game.full_clean()
@@ -220,12 +225,89 @@ class GameValidationTests(TestCase):
         game.comment = 'x' * 2001
         with self.assertRaises(ValidationError):
             game.clean_fields()
+
     def test_comment_at_max_length_is_accepted(self):
         game = self._game(aware(DAY_ONE, 20), 60)
         game.comment = 'x' * 2000
-        game.clean_fields()
+        self.assertIsNone(game.clean_fields())
 
-class DataConsistencyTests(TestCase):
+
+class GameConstraintTests(TestCase):
+    def setUp(self):
+        event = Event.objects.create(name='Ograniczenia')
+        session = EventSession.objects.create(
+            event=event,
+            start_datetime=aware(DAY_ONE, 17),
+            end_datetime=aware(DAY_ONE, 23),
+        )
+        table = GameTable.objects.create(session=session, table_number=3)
+        self.game = Game.objects.create(
+            table=table,
+            name='Gra',
+            start_datetime=aware(DAY_ONE, 18),
+            length_minutes=60,
+            max_players=4,
+        )
+
+    def _assert_update_violates(self, **values):
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Game.objects.filter(pk=self.game.pk).update(**values)
+
+    def test_length_range_constraint(self):
+        for value in (4, 1441):
+            with self.subTest(value=value):
+                self._assert_update_violates(length_minutes=value)
+
+    def test_max_players_range_constraint(self):
+        for value in (0, 100):
+            with self.subTest(value=value):
+                self._assert_update_violates(max_players=value)
+
+    def test_min_players_range_constraint(self):
+        for value in (0, 100):
+            with self.subTest(value=value):
+                self._assert_update_violates(min_players=value)
+
+    def test_best_players_range_constraint(self):
+        for value in (0, 100):
+            with self.subTest(value=value):
+                self._assert_update_violates(best_players=value)
+
+    def test_reservation_threshold_range_constraint(self):
+        for value in (0, 100):
+            with self.subTest(value=value):
+                self._assert_update_violates(reservation_threshold=value)
+
+    def test_min_players_cannot_exceed_max_players(self):
+        self._assert_update_violates(min_players=5)
+
+    def test_reservation_threshold_cannot_exceed_max_players(self):
+        self._assert_update_violates(reservation_threshold=5)
+
+    def test_comment_length_constraint(self):
+        self._assert_update_violates(comment='x' * 2001)
+
+    def test_boundary_values_are_accepted(self):
+        with transaction.atomic():
+            Game.objects.filter(pk=self.game.pk).update(
+                length_minutes=1440,
+                min_players=4,
+                max_players=4,
+                best_players=99,
+                reservation_threshold=4,
+                comment='x' * 2000,
+            )
+            Game.objects.filter(pk=self.game.pk).update(
+                length_minutes=5,
+                min_players=1,
+                max_players=99,
+                best_players=1,
+                reservation_threshold=1,
+                comment='',
+            )
+
+
+class DataConsistencyTests(StaticFilesStorageMixin, TestCase):
     def setUp(self):
         self.event = Event.objects.create(name='Spójność')
         self.session = EventSession.objects.create(
@@ -234,7 +316,8 @@ class DataConsistencyTests(TestCase):
             end_datetime=aware(DAY_ONE, 23),
         )
         self.table = GameTable.objects.create(
-            session=self.session, table_number=3,
+            session=self.session,
+            table_number=3,
         )
         self.game = Game.objects.create(
             table=self.table,
@@ -261,9 +344,10 @@ class DataConsistencyTests(TestCase):
     def test_session_shortening_is_allowed_when_games_still_fit(self):
         self.session.end_datetime = aware(DAY_ONE, 20)
 
-        self.session.full_clean()
+        self.assertIsNone(self.session.full_clean())
 
-class ReservationStatusTests(TestCase):
+
+class ReservationStatusTests(StaticFilesStorageMixin, TestCase):
     def setUp(self):
         self.event = Event.objects.create(name='Statusy')
         self.session = EventSession.objects.create(
@@ -272,7 +356,8 @@ class ReservationStatusTests(TestCase):
             end_datetime=aware(DAY_ONE, 23),
         )
         self.table = GameTable.objects.create(
-            session=self.session, table_number=3,
+            session=self.session,
+            table_number=3,
         )
         self.game = Game.objects.create(
             table=self.table,
@@ -353,7 +438,8 @@ class ReservationStatusTests(TestCase):
         with self.assertRaises(ValidationError):
             self.game.full_clean()
 
-class ModelEdgeCaseTests(TestCase):
+
+class ModelEdgeCaseTests(StaticFilesStorageMixin, TestCase):
     def setUp(self):
         self.event = Event.objects.create(name='Krawędzie modeli')
         self.session = EventSession.objects.create(
@@ -362,7 +448,8 @@ class ModelEdgeCaseTests(TestCase):
             end_datetime=aware(DAY_ONE, 23),
         )
         self.table = GameTable.objects.create(
-            session=self.session, table_number=3,
+            session=self.session,
+            table_number=3,
         )
         self.game = Game.objects.create(
             table=self.table,
@@ -390,11 +477,13 @@ class ModelEdgeCaseTests(TestCase):
         self.assertIn('21', self.event.date_label)
 
     def test_session_clean_skips_incomplete_instances(self):
-        EventSession().clean()
-        EventSession(
-            start_datetime=aware(DAY_ONE, 17),
-            end_datetime=aware(DAY_ONE, 23),
-        ).clean()
+        self.assertIsNone(EventSession().clean())
+        self.assertIsNone(
+            EventSession(
+                start_datetime=aware(DAY_ONE, 17),
+                end_datetime=aware(DAY_ONE, 23),
+            ).clean()
+        )
 
     def test_session_label_and_finished_handle_missing_dates(self):
         self.assertEqual(EventSession().label, 'Sesja')
@@ -433,7 +522,8 @@ class ModelEdgeCaseTests(TestCase):
 
     def test_ensure_spontaneous_tables_recreates_missing_games(self):
         Game.objects.filter(
-            table__session=self.session, table__is_spontaneous=True,
+            table__session=self.session,
+            table__is_spontaneous=True,
         ).delete()
 
         tables = ensure_spontaneous_tables(self.session)
@@ -445,15 +535,15 @@ class ModelEdgeCaseTests(TestCase):
     def test_deleting_reserve_player_does_not_promote(self):
         Player.objects.create(game=self.game, name='Ala')
         reserve = Player.objects.create(
-            game=self.game, name='Bob', is_reserve=True,
+            game=self.game,
+            name='Bob',
+            is_reserve=True,
         )
 
         reserve.delete()
 
         self.assertFalse(
-            Player.objects.filter(game=self.game, is_reserve=False)
-            .exclude(name='Ala')
-            .exists()
+            Player.objects.filter(game=self.game, is_reserve=False).exclude(name='Ala').exists()
         )
         self.assertFalse(Player.objects.filter(game=self.game, name='Bob').exists())
 
@@ -468,3 +558,5 @@ class ModelEdgeCaseTests(TestCase):
         orphan = Player(game_id=999999, name='Ala', is_reserve=False)
 
         promote_reserve_after_player_delete(Player, orphan)
+
+        self.assertFalse(Player.objects.filter(pk=orphan.pk).exists())

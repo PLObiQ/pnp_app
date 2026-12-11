@@ -1,0 +1,18 @@
+{% load static %}
+  <footer class="border-t border-neutral/20 bg-neutral text-neutral-content">
+    <div class="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-6 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
+      <div class="flex items-center gap-3">
+        <img class="h-10 w-10 rounded-full bg-white object-contain" src="{% static 'boards/logo_biale_tlo.png' %}" alt="">
+        <div>
+          <p class="font-display text-base font-bold">Przystań na planszówkę</p>
+          <p class="text-xs text-neutral-content/70">Klub gier planszowych w Pruszkowie · od 2022</p>
+        </div>
+      </div>
+      <div class="flex flex-col items-center gap-2">
+        <p class="text-center text-xs text-neutral-content/60">Wydarzenia, stoły i zapisy w jednym miejscu.</p>
+        <a class="inline-flex rounded bg-white p-1.5" href="https://boardgamegeek.com" target="_blank" rel="noopener noreferrer">
+          <img class="h-8 w-auto" src="{% static 'boards/powered_by_bgg.png' %}" alt="Powered by BoardGameGeek">
+        </a>
+      </div>
+    </div>
+  </footer>

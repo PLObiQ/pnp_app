@@ -14,10 +14,26 @@ Including another URLconf
     1. Import the include() function: from django.urls import include, path
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
+
 from django.contrib import admin
+from django.http import HttpResponse
 from django.urls import include, path
 
+
+def healthz(request):
+    return HttpResponse('ok', content_type='text/plain')
+
+
+def robots_txt(request):
+    return HttpResponse(
+        'User-agent: *\nDisallow: /admin/\n',
+        content_type='text/plain',
+    )
+
+
 urlpatterns = [
+    path('healthz', healthz, name='healthz'),
+    path('robots.txt', robots_txt, name='robots_txt'),
     path('admin/', admin.site.urls),
     path('', include('boards.urls')),
 ]

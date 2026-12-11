@@ -13,31 +13,21 @@ def _get_cache():
 
 
 def get_client_ip(request: HttpRequest) -> str:
+    """Zwróć adres klienta, licząc zaufane proxy od końca X-Forwarded-For.
+
+    Przy braku zaufanych proxy lub zbyt krótkim nagłówku używany jest
+    REMOTE_ADDR, żeby nie dało się podszyć adresu lewymi wpisami nagłówka.
+    """
     remote_addr = request.META.get('REMOTE_ADDR', '')
     hops = getattr(settings, 'PROXY_HOPS', 0)
-    if hops > 0:
-        forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR', '')
-        addresses = [
-            address.strip()
-            for address in forwarded_for.split(',')
-            if address.strip()
-        ]
-        if len(addresses) >= hops:
-            return addresses[-hops]
-        return remote_addr or 'unknown'
-
-    trusted_proxies = getattr(settings, 'TRUSTED_PROXY_IPS', set())
-    if not remote_addr or remote_addr not in trusted_proxies:
+    if hops <= 0:
         return remote_addr or 'unknown'
 
     forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR', '')
     addresses = [address.strip() for address in forwarded_for.split(',') if address.strip()]
-    if not addresses:
-        return remote_addr
-    for address in reversed(addresses):
-        if address not in trusted_proxies:
-            return address
-    return remote_addr
+    if len(addresses) >= hops:
+        return addresses[-hops]
+    return remote_addr or 'unknown'
 
 
 def rate_limit_exceeded(
@@ -46,6 +36,11 @@ def rate_limit_exceeded(
     limit: int,
     window_seconds: int,
 ) -> bool:
+    """Sprawdź limit w oknie czasowym dla adresu klienta.
+
+    Przy awarii cache żądanie jest przepuszczane (fail-open), żeby limit nie
+    blokował aplikacji, gdy cache jest niedostępny.
+    """
     key = f'{key_prefix}{get_client_ip(request)}'
     cache = _get_cache()
     try:

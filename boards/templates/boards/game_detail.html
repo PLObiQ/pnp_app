@@ -134,16 +134,7 @@
         {% else %}
           <h2 class="card-title font-display text-xl">{% if game.is_full %}Lista rezerwowa{% else %}Zapisz się{% endif %}</h2>
           <p class="text-sm text-secondary-content/80">Podaj imię.</p>
-          <form method="post" action="{% url 'boards:join' game.pk %}" class="space-y-2">
-            {% csrf_token %}
-            <input type="hidden" name="next" value="{{ request.get_full_path }}">
-            <label class="sr-only" for="join-name">Twoje imię</label>
-            <input id="join-name" class="input w-full border-secondary-content/30 bg-secondary-content/10 text-secondary-content placeholder:text-secondary-content/70" type="text" name="name" placeholder="Twoje imię" required maxlength="120">
-            <label class="sr-only" for="join-email">E-mail</label>
-            <input id="join-email" class="input w-full border-secondary-content/30 bg-secondary-content/10 text-secondary-content placeholder:text-secondary-content/70" type="email" name="email" placeholder="E-mail">
-            <p class="text-xs text-secondary-content/70">Opcjonalnie. Adres widzi tylko organizator.</p>
-            <button class="btn btn-accent w-full" type="submit">Potwierdź zapis</button>
-          </form>
+          {% include 'boards/_join_form.html' with variant='detail' next=request.get_full_path %}
         {% endif %}
       </div>
     </aside>

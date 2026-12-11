@@ -19,10 +19,10 @@ from boards.models import (
     Player,
 )
 
-from .helpers import DAY_ONE, DAY_TWO, aware, local_input
+from .helpers import DAY_ONE, DAY_TWO, StaticFilesStorageMixin, aware, local_input
 
 
-class SpontaneousTableTests(TestCase):
+class SpontaneousTableTests(StaticFilesStorageMixin, TestCase):
     def setUp(self):
         self.event = Event.objects.create(name='Spontaniczne')
         self.session = EventSession.objects.create(
@@ -51,14 +51,16 @@ class SpontaneousTableTests(TestCase):
 
         self.assertFalse(
             GameTable.objects.filter(
-                session=self.session, is_spontaneous=True,
+                session=self.session,
+                is_spontaneous=True,
             ).exists()
         )
 
     def test_join_view_rejects_spontaneous_game(self):
         self.client.get(reverse('boards:board', args=[self.event.pk]))
         game = Game.objects.filter(
-            table__session=self.session, table__is_spontaneous=True,
+            table__session=self.session,
+            table__is_spontaneous=True,
         ).first()
         response = self.client.post(
             reverse('boards:join', args=[game.pk]),
@@ -69,18 +71,25 @@ class SpontaneousTableTests(TestCase):
 
     def test_third_spontaneous_table_is_rejected_by_validation(self):
         GameTable.objects.create(
-            session=self.session, table_number=3, is_spontaneous=True,
+            session=self.session,
+            table_number=3,
+            is_spontaneous=True,
         )
         GameTable.objects.create(
-            session=self.session, table_number=4, is_spontaneous=True,
+            session=self.session,
+            table_number=4,
+            is_spontaneous=True,
         )
         third = GameTable(
-            session=self.session, table_number=5, is_spontaneous=True,
+            session=self.session,
+            table_number=5,
+            is_spontaneous=True,
         )
         with self.assertRaises(ValidationError):
             third.full_clean()
 
-class CreateTableTests(TestCase):
+
+class CreateTableTests(StaticFilesStorageMixin, TestCase):
     def setUp(self):
         cache.clear()
         self.event = Event.objects.create(name='Tworzenie')
@@ -90,7 +99,8 @@ class CreateTableTests(TestCase):
             end_datetime=aware(DAY_ONE, 23),
         )
         GameTable.objects.create(
-            session=self.session, table_number=3,
+            session=self.session,
+            table_number=3,
         )
 
     def _payload(self, **overrides):
@@ -113,7 +123,8 @@ class CreateTableTests(TestCase):
     @patch('boards.services.tables.next_table_number')
     def test_table_number_collision_is_retried(self, next_number):
         GameTable.objects.create(
-            session=self.session, table_number=4,
+            session=self.session,
+            table_number=4,
         )
         next_number.side_effect = [4, 5]
 
@@ -131,7 +142,8 @@ class CreateTableTests(TestCase):
     @patch('boards.services.tables.next_table_number', return_value=4)
     def test_table_number_collision_gives_up_after_retries(self, next_number):
         GameTable.objects.create(
-            session=self.session, table_number=4,
+            session=self.session,
+            table_number=4,
         )
 
         response = self.client.post(
@@ -140,7 +152,9 @@ class CreateTableTests(TestCase):
         )
 
         self.assertRedirects(
-            response, self.event.get_absolute_url(), fetch_redirect_response=False,
+            response,
+            self.event.get_absolute_url(),
+            fetch_redirect_response=False,
         )
         self.assertEqual(next_number.call_count, 3)
         self.assertFalse(Game.objects.filter(name='Nowa gra').exists())
@@ -242,7 +256,8 @@ class CreateTableTests(TestCase):
             end_datetime=aware(DAY_ONE, 23),
         )
         form = CreateTableForm(
-            data=self._payload(session=other_session.pk), event=self.event,
+            data=self._payload(session=other_session.pk),
+            event=self.event,
         )
         form.fields['session'].queryset = EventSession.objects.all()
 
@@ -321,7 +336,8 @@ class CreateTableTests(TestCase):
         self.assertFalse(Game.objects.filter(name='Nowa gra').exists())
         self.assertIn('comment', response.context['form'].errors)
 
-class BoardGroupingTests(TestCase):
+
+class BoardGroupingTests(StaticFilesStorageMixin, TestCase):
     def setUp(self):
         self.event = Event.objects.create(name='Grupowanie')
         self.session = EventSession.objects.create(
@@ -330,10 +346,12 @@ class BoardGroupingTests(TestCase):
             end_datetime=aware(DAY_ONE, 23),
         )
         self.reserved_table = GameTable.objects.create(
-            session=self.session, table_number=3,
+            session=self.session,
+            table_number=3,
         )
         self.virtual_table = GameTable.objects.create(
-            session=self.session, table_number=4,
+            session=self.session,
+            table_number=4,
         )
         self.reserved_game = Game.objects.create(
             table=self.reserved_table,
@@ -401,7 +419,8 @@ class BoardGroupingTests(TestCase):
         self.assertContains(response, f'id="session-{second.pk}"')
         self.assertContains(response, f'href="#session-{second.pk}"')
 
-class ClosedEventTests(TestCase):
+
+class ClosedEventTests(StaticFilesStorageMixin, TestCase):
     def _session(self, event, *, archived=False, finished=False):
         if archived:
             event.is_archived = True
@@ -413,12 +432,15 @@ class ClosedEventTests(TestCase):
             start = aware(DAY_ONE, 17)
             end = aware(DAY_ONE, 23)
         return EventSession.objects.create(
-            event=event, start_datetime=start, end_datetime=end,
+            event=event,
+            start_datetime=start,
+            end_datetime=end,
         )
 
     def _game(self, event, session):
         table = GameTable.objects.create(
-            session=session, table_number=3,
+            session=session,
+            table_number=3,
         )
         return Game.objects.create(
             table=table,
@@ -448,7 +470,8 @@ class ClosedEventTests(TestCase):
         game = self._game(event, self._session(event, finished=True))
 
         response = self.client.post(
-            reverse('boards:join', args=[game.pk]), {'name': 'Ala'},
+            reverse('boards:join', args=[game.pk]),
+            {'name': 'Ala'},
         )
 
         self.assertRedirects(response, game.get_absolute_url(), fetch_redirect_response=False)
@@ -459,7 +482,8 @@ class ClosedEventTests(TestCase):
         game = self._game(event, self._session(event, archived=True))
 
         response = self.client.post(
-            reverse('boards:join', args=[game.pk]), {'name': 'Ala'},
+            reverse('boards:join', args=[game.pk]),
+            {'name': 'Ala'},
         )
 
         self.assertRedirects(response, game.get_absolute_url(), fetch_redirect_response=False)
@@ -478,7 +502,9 @@ class ClosedEventTests(TestCase):
         response = self.client.post(reverse('boards:leave', args=[player.pk]))
 
         self.assertRedirects(
-            response, player.game.get_absolute_url(), fetch_redirect_response=False,
+            response,
+            player.game.get_absolute_url(),
+            fetch_redirect_response=False,
         )
         self.assertTrue(Player.objects.filter(pk=player.pk).exists())
 
@@ -495,7 +521,9 @@ class ClosedEventTests(TestCase):
         response = self.client.post(reverse('boards:leave', args=[player.pk]))
 
         self.assertRedirects(
-            response, player.game.get_absolute_url(), fetch_redirect_response=False,
+            response,
+            player.game.get_absolute_url(),
+            fetch_redirect_response=False,
         )
         self.assertTrue(Player.objects.filter(pk=player.pk).exists())
 
@@ -540,7 +568,9 @@ class ClosedEventTests(TestCase):
             )
 
         self.assertRedirects(
-            response, event.get_absolute_url(), fetch_redirect_response=False,
+            response,
+            event.get_absolute_url(),
+            fetch_redirect_response=False,
         )
         self.assertIn('write_attempt_closed_session', logs.output[0])
         self.assertFalse(
@@ -561,7 +591,7 @@ class ClosedEventTests(TestCase):
         self.assertContains(response, 'Zapisy na tę sesję są już zamknięte.')
 
 
-class ViewQueryCountTests(TestCase):
+class ViewQueryCountTests(StaticFilesStorageMixin, TestCase):
     def setUp(self):
         self.event = Event.objects.create(name='Zapytania')
         self.session = EventSession.objects.create(
@@ -573,7 +603,8 @@ class ViewQueryCountTests(TestCase):
 
     def _make_game(self, name, player_names=()):
         table = GameTable.objects.create(
-            session=self.session, table_number=self.table_number,
+            session=self.session,
+            table_number=self.table_number,
         )
         self.table_number += 1
         game = Game.objects.create(
@@ -617,7 +648,8 @@ class ViewQueryCountTests(TestCase):
 
     def test_create_table_query_count_does_not_grow_with_data(self):
         url = reverse(
-            'boards:create_table', args=[self.event.pk, self.session.pk],
+            'boards:create_table',
+            args=[self.event.pk, self.session.pk],
         )
         baseline = self._query_count(url)
 
@@ -628,7 +660,7 @@ class ViewQueryCountTests(TestCase):
         self.assertLessEqual(baseline, 10)
 
 
-class AccessibilityTests(TestCase):
+class AccessibilityTests(StaticFilesStorageMixin, TestCase):
     def setUp(self):
         self.event = Event.objects.create(name='Dostępność')
         self.session = EventSession.objects.create(
@@ -651,9 +683,19 @@ class AccessibilityTests(TestCase):
         )
 
         for field in (
-            'bgg_query', 'session', 'host_name', 'auto_join', 'name',
-            'start_datetime', 'length_minutes', 'weight', 'min_players',
-            'max_players', 'best_players', 'reservation_threshold', 'comment',
+            'bgg_query',
+            'session',
+            'host_name',
+            'auto_join',
+            'name',
+            'start_datetime',
+            'length_minutes',
+            'weight',
+            'min_players',
+            'max_players',
+            'best_players',
+            'reservation_threshold',
+            'comment',
             'link',
         ):
             with self.subTest(field=field):

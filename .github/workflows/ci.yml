@@ -45,6 +45,9 @@ jobs:
       - name: Lint
         run: ruff check .
 
+      - name: Check formatting
+        run: ruff format --check .
+
       - name: Check migrations
         run: python manage.py makemigrations --check --dry-run
 
@@ -52,6 +55,9 @@ jobs:
         run: python manage.py collectstatic --noinput
 
       - name: Run tests with coverage
+        env:
+          # Wycofania Pythona/Django traktujemy jako błędy; brak znanych wyjątków firm trzecich.
+          PYTHONWARNINGS: "error::DeprecationWarning,error::PendingDeprecationWarning"
         run: |
           coverage run manage.py test
           coverage report

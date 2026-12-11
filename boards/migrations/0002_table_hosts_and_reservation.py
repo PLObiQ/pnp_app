@@ -45,7 +45,6 @@ def create_spontaneous_tables(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ('boards', '0001_initial'),
     ]
