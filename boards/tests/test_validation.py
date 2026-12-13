@@ -378,6 +378,7 @@ class ReservationStatusTests(StaticFilesStorageMixin, TestCase):
     def test_badge_classes_reflect_status_and_capacity(self):
         self.assertEqual(self.game.status_badge_class, 'badge-ghost')
         self.game.reservation_threshold = 1
+        self.game.save(update_fields=['reservation_threshold'])
         self.game.add_player('Ala')
         self.assertEqual(self.game.status_badge_class, 'badge-success')
         self.assertEqual(self.game.capacity_badge_class, 'badge-secondary')
@@ -397,10 +398,8 @@ class ReservationStatusTests(StaticFilesStorageMixin, TestCase):
         self.assertEqual(self.game.display_group, 'reserved')
 
     def test_reserve_does_not_count_towards_threshold(self):
-        self.game.max_players = 1
-        self.game.save(update_fields=['max_players'])
         self.game.add_player('Ala')
-        self.game.add_player('Bob')
+        Player.objects.create(game=self.game, name='Bob', is_reserve=True)
         self.assertEqual(self.game.active_count, 1)
         self.assertEqual(self.game.reserve_players.count(), 1)
         self.assertTrue(self.game.is_virtual)

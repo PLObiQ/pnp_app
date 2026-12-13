@@ -731,7 +731,7 @@ class FetchBggEndpointTests(StaticFilesStorageMixin, TestCase):
         self.assertEqual(second.status_code, 200)
         self.assertEqual(mock_fetch.call_count, 2)
 
-    @override_settings(TRUSTED_PROXY_IPS={'10.0.0.5'})
+    @override_settings(PROXY_HOPS=1)
     @patch('boards.views.fetch_game')
     def test_rate_limit_uses_forwarded_client_address(self, mock_fetch):
         mock_fetch.return_value = {'bgg_id': 459928, 'name': 'Gra'}

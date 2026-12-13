@@ -234,3 +234,6 @@ db.sqlite3.bak
 
 # Collected static files
 staticfiles/
+
+# Local CI logs used for debugging (not committed)
+gh_ci_errors/
