@@ -107,9 +107,22 @@ def game_validation_errors(game, session=None):
     return errors
 
 
+def mask_name(name):
+    """Pierwsza litera + '***' (np. 'Ania' -> 'A***'); pusty napis zostaje pusty."""
+    name = (name or '').strip()
+    return f'{name[0]}***' if name else ''
+
+
 class Event(models.Model):
     name = models.CharField(max_length=200)
-    is_archived = models.BooleanField(default=False)
+    is_archived = models.BooleanField(
+        default=False,
+        verbose_name='zarchiwizuj wcześniej',
+        help_text=(
+            'Po końcu ostatniej sesji wydarzenie trafia do archiwum samo. '
+            'Zaznacz, żeby zrobić to wcześniej.'
+        ),
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     physical_table_limit = models.PositiveSmallIntegerField(
         'liczba stolików fizycznych',
@@ -179,6 +192,17 @@ class Event(models.Model):
                         )
                     }
                 )
+
+    @property
+    def in_archive(self):
+        """Archiwum = ręczny ptaszek albo koniec ostatniej sesji (bez zapisu w bazie)."""
+        if self.is_archived:
+            return True
+        last_end = getattr(self, 'last_session_end', None)
+        if last_end is None:
+            ends = [session.end_datetime for session in self.sessions.all()]
+            last_end = max(ends) if ends else None
+        return last_end is not None and last_end <= timezone.now()
 
     @property
     def date_label(self):
@@ -267,8 +291,14 @@ class EventSession(models.Model):
         return self.end_datetime <= timezone.now()
 
     @property
+    def is_started(self):
+        if not self.start_datetime:
+            return False
+        return self.start_datetime <= timezone.now()
+
+    @property
     def is_closed(self):
-        return self.event.is_archived or self.is_finished
+        return self.event.is_archived or self.is_started
 
 
 class GameTable(models.Model):
@@ -552,7 +582,7 @@ class Game(models.Model):
     @property
     def reservation_hint(self):
         """Wyjaśnij uczestnikom, czemu stolik jest jeszcze wirtualny."""
-        if self.is_spontaneous or self.is_reserved:
+        if self.is_spontaneous or self.is_reserved or self.is_closed:
             return ''
         if self.reservation_threshold is None:
             return 'Ten stolik nie ma progu rezerwacji, więc pozostaje wirtualny.'

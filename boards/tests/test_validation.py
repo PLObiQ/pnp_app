@@ -487,6 +487,7 @@ class ModelEdgeCaseTests(StaticFilesStorageMixin, TestCase):
     def test_session_label_and_finished_handle_missing_dates(self):
         self.assertEqual(EventSession().label, 'Sesja')
         self.assertFalse(EventSession().is_finished)
+        self.assertFalse(EventSession().is_started)
 
         spanning = EventSession(
             start_datetime=aware(DAY_ONE, 23),

@@ -38,10 +38,10 @@
     {% if events %}
       <div class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
         {% for event in events %}
-          <a class="card group border border-base-300 border-t-4 bg-base-100 shadow-sm transition duration-200 hover:-translate-y-1 hover:shadow-xl {% cycle 'border-t-primary' 'border-t-accent' 'border-t-success' 'border-t-secondary' %} {% if event.is_archived %}opacity-70{% endif %}" href="{{ event.get_absolute_url }}">
+          <a class="card group border border-base-300 border-t-4 bg-base-100 shadow-sm transition duration-200 hover:-translate-y-1 hover:shadow-xl {% cycle 'border-t-primary' 'border-t-accent' 'border-t-success' 'border-t-secondary' %} {% if event.in_archive %}opacity-70{% endif %}" href="{{ event.get_absolute_url }}">
             <div class="card-body gap-3">
               <div class="flex items-center justify-between gap-2">
-                {% if event.is_archived %}
+                {% if event.in_archive %}
                   <span class="badge badge-ghost">archiwum</span>
                 {% else %}
                   <span class="badge badge-success gap-1.5">

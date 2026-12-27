@@ -1,4 +1,5 @@
 {% extends 'boards/base.html' %}
+{% load boards_extras %}
 
 {% block title %}{{ game.name }} · Przystań na planszówkę{% endblock %}
 
@@ -49,7 +50,7 @@
         </div>
 
         {% if game.bringer_name %}
-          <p class="text-sm text-base-content/70">przynosi <span class="font-semibold text-base-content">{{ game.bringer_name }}</span></p>
+          <p class="text-sm text-base-content/70">przynosi <span class="font-semibold text-base-content">{{ game.bringer_name|hide_name:names_hidden }}</span></p>
         {% endif %}
         {% if not game.is_spontaneous %}
           {% if game.reservation_threshold or game.reservation_hint %}
@@ -89,7 +90,7 @@
             <div class="flex flex-wrap gap-2">
               {% for player in game.active_player_list %}
                 <span class="badge badge-lg gap-1 {% if player.pk in my_player_ids %}badge-success{% else %}badge-outline{% endif %}">
-                  {{ player.name }}
+                  {{ player.name|hide_name:names_hidden }}
                   {% if player.pk in my_player_ids and not game.is_closed %}
                     <form method="post" action="{% url 'boards:leave' player.pk %}" class="inline-flex">
                       {% csrf_token %}
@@ -111,7 +112,7 @@
               <div class="flex flex-wrap gap-2">
                 {% for player in game.reserve_player_list %}
                   <span class="badge badge-lg badge-outline gap-1">
-                    {{ player.name }}
+                    {{ player.name|hide_name:names_hidden }}
                     {% if player.pk in my_player_ids and not game.is_closed %}
                       <form method="post" action="{% url 'boards:leave' player.pk %}" class="inline-flex">
                         {% csrf_token %}
@@ -132,7 +133,7 @@
       <div class="card-body gap-3">
         {% if game.is_closed %}
           <h2 class="card-title font-display text-xl">Zapisy zakończone</h2>
-          <p class="text-sm opacity-80">Ta sesja już się zakończyła lub wydarzenie trafiło do archiwum. Możesz tylko przeglądać listę graczy.</p>
+          <p class="text-sm opacity-80">Sesja już się rozpoczęła lub wydarzenie trafiło do archiwum. Zmiany w zapisach może wprowadzić tylko organizator.</p>
         {% elif game.is_spontaneous %}
           <h2 class="card-title font-display text-xl">Granie spontaniczne</h2>
           <p class="text-sm text-accent-content opacity-70">Ten stół jest zawsze dostępny dla osób bez zapisu. Przyjdź na spotkanie i dołącz do gry.</p>

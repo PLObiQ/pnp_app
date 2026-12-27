@@ -5,7 +5,7 @@ from itertools import groupby
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
-from django.db.models import Count, F, Min, Prefetch
+from django.db.models import Case, Count, F, IntegerField, Max, Min, Prefetch, Q, Value, When
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -82,10 +82,19 @@ def index(request):
         Event.objects.annotate(
             game_count=Count('sessions__tables__games', distinct=True),
             first_session=Min('sessions__start_datetime'),
+            last_session_end=Max('sessions__end_datetime'),
+            archive_rank=Case(
+                When(
+                    Q(is_archived=True) | Q(last_session_end__lte=timezone.now()),
+                    then=Value(1),
+                ),
+                default=Value(0),
+                output_field=IntegerField(),
+            ),
         )
         .prefetch_related('sessions')
         .order_by(
-            'is_archived',
+            'archive_rank',
             F('first_session').asc(nulls_last=True),
             '-created_at',
         )
@@ -148,6 +157,7 @@ def board(request, event_id):
             'my_player_ids': set(request.session.get('player_ids', [])),
             'my_table_ids': set(request.session.get('table_ids', [])),
             'spontaneous_table_count': SPONTANEOUS_TABLE_COUNT,
+            'names_hidden': event.in_archive,
         },
     )
 
@@ -247,6 +257,7 @@ def game_detail(request, game_id):
             'join_name_max_length': JOIN_NAME_MAX_LENGTH,
             'my_player_ids': set(request.session.get('player_ids', [])),
             'my_table_ids': set(request.session.get('table_ids', [])),
+            'names_hidden': game.table.session.event.in_archive,
         },
     )
 

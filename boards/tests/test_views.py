@@ -584,24 +584,20 @@ class ClosedEventTests(StaticFilesStorageMixin, TestCase):
         payload['start_datetime'] = local_input(
             closed_session.start_datetime + timedelta(minutes=1)
         )
-        with self.assertLogs('boards.views', level='INFO') as logs:
+        with self.assertNoLogs('boards.views', level='INFO'):
             response = self.client.post(
                 reverse('boards:create_table', args=[event.pk, open_session.pk]),
                 payload,
             )
 
-        self.assertRedirects(
-            response,
-            event.get_absolute_url(),
-            fetch_redirect_response=False,
-        )
-        self.assertIn('write_attempt_closed_session', logs.output[0])
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('session', response.context['form'].errors)
         self.assertFalse(
             GameTable.objects.filter(session=closed_session, is_spontaneous=False).exists()
         )
         self.assertFalse(Game.objects.filter(name='Nowa gra').exists())
         messages = [str(message) for message in get_messages(response.wsgi_request)]
-        self.assertIn('Zapisy na tę sesję są już zamknięte.', messages)
+        self.assertNotIn('Zapisy na tę sesję są już zamknięte.', messages)
 
     def test_board_hides_actions_for_closed_session(self):
         event = Event.objects.create(name='Zakończone')

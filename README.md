@@ -17,7 +17,9 @@
 
 - **Limit stolików fizycznych** wydarzenia jest opcjonalny; liczy się w każdej chwili trwania gier i wlicza 2 stoliki spontaniczne na sesję. Gdy miejsc brakuje, pierwszeństwo ma stolik, który wcześniej osiągnął próg rezerwacji; obniżenia limitu poniżej liczby zajętych stolików nie da się zapisać w panelu.
 - **Konflikt imienia**: jedna osoba (to samo imię bez względu na wielkość liter) nie może być zapisana w dwóch nakładających się zarezerwowanych stolikach.
-- **Usuwanie stolika**: autor może usunąć własny stolik z tej samej przeglądarki do końca sesji; po zamknięciu sesji stolik może usunąć tylko organizator w panelu.
+- **Zapis, wypis i stoliki**: zmiany w zapisach oraz zakładanie i usuwanie stolików są możliwe tylko do startu danej sesji; po starcie może je zmienić tylko organizator w panelu.
+- **Automatyczne archiwum**: wydarzenie trafia do archiwum po końcu ostatniej sesji; ptaszek w panelu służy tylko do wcześniejszej archiwizacji.
+- **Ukrywanie imion**: w archiwum publiczne strony pokazują imiona graczy i osoby przynoszącej grę jako `A***`; dane w bazie zostają bez zmian, a panel organizatora pokazuje pełne dane.
 
  ## Technologie
  

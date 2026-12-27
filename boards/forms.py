@@ -1,4 +1,5 @@
 from django import forms
+from django.utils import timezone
 
 from .models import (
     GAME_COMMENT_MAX_LENGTH,
@@ -135,7 +136,9 @@ class CreateTableForm(forms.Form):
         super().__init__(*args, **kwargs)
         self.event = event
         if event is not None:
-            self.fields['session'].queryset = event.sessions.all().order_by(
+            self.fields['session'].queryset = event.sessions.filter(
+                start_datetime__gt=timezone.now()
+            ).order_by(
                 'start_datetime',
                 'pk',
             )

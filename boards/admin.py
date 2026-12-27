@@ -2,7 +2,7 @@ from django import forms
 from django.contrib import admin
 from django.core.exceptions import ValidationError
 from django.db import models
-from django.db.models import Count, Q
+from django.db.models import Count, Max, Q
 
 from .models import Event, EventSession, Game, GameTable, Player
 
@@ -15,9 +15,28 @@ class EventSessionInline(admin.TabularInline):
 
 @admin.register(Event)
 class EventAdmin(admin.ModelAdmin):
-    list_display = ('name', 'is_archived', 'created_at', 'physical_table_limit')
+    list_display = (
+        'name',
+        'is_archived',
+        'in_archive',
+        'created_at',
+        'physical_table_limit',
+    )
     list_filter = ('is_archived',)
     inlines = [EventSessionInline]
+
+    def get_queryset(self, request):
+        return (
+            super()
+            .get_queryset(request)
+            .annotate(
+                last_session_end=Max('sessions__end_datetime'),
+            )
+        )
+
+    @admin.display(boolean=True, description='w archiwum')
+    def in_archive(self, obj):
+        return obj.in_archive
 
 
 class GameTableInline(admin.TabularInline):
