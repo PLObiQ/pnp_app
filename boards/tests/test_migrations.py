@@ -421,3 +421,62 @@ class GameConstraintsMigrationTests(TransactionTestCase):
         finally:
             executor = MigrationExecutor(connection)
             executor.migrate(executor.loader.graph.leaf_nodes())
+
+
+class ReservationStateMigrationTests(TransactionTestCase):
+    migrate_from = [('boards', '0013_game_constraints')]
+    migrate_to = [('boards', '0014_table_limit_and_reservation_state')]
+
+    def _create_game(self, apps, name, players):
+        Event = apps.get_model('boards', 'Event')
+        EventSession = apps.get_model('boards', 'EventSession')
+        GameTable = apps.get_model('boards', 'GameTable')
+        Game = apps.get_model('boards', 'Game')
+        Player = apps.get_model('boards', 'Player')
+        event = Event.objects.create(name='Rezerwacje migracji')
+        session = EventSession.objects.create(
+            event=event,
+            start_datetime=aware(DAY_ONE, 17),
+            end_datetime=aware(DAY_ONE, 23),
+        )
+        table = GameTable.objects.create(session=session, table_number=1)
+        game = Game.objects.create(
+            table=table,
+            name=name,
+            start_datetime=aware(DAY_ONE, 18),
+            length_minutes=60,
+            max_players=4,
+            reservation_threshold=2,
+        )
+        for index, is_reserve in enumerate(players):
+            name = f'Gracz {name} {index}'
+            Player.objects.create(
+                game=game,
+                name=name,
+                normalized_name=name.casefold(),
+                is_reserve=is_reserve,
+            )
+        return game
+
+    def test_migration_marks_games_reaching_threshold(self):
+        executor = MigrationExecutor(connection)
+        executor.migrate(self.migrate_from)
+        old_apps = executor.loader.project_state(self.migrate_from).apps
+        reached = self._create_game(old_apps, 'Osiągnięta', [False, False])
+        below = self._create_game(old_apps, 'Poniżej', [False, True])
+
+        try:
+            executor = MigrationExecutor(connection)
+            executor.migrate(self.migrate_to)
+            new_apps = executor.loader.project_state(self.migrate_to).apps
+            NewGame = new_apps.get_model('boards', 'Game')
+
+            migrated_reached = NewGame.objects.get(pk=reached.pk)
+            self.assertTrue(migrated_reached.reserved)
+            self.assertIsNotNone(migrated_reached.threshold_reached_at)
+            migrated_below = NewGame.objects.get(pk=below.pk)
+            self.assertFalse(migrated_below.reserved)
+            self.assertIsNone(migrated_below.threshold_reached_at)
+        finally:
+            executor = MigrationExecutor(connection)
+            executor.migrate(executor.loader.graph.leaf_nodes())

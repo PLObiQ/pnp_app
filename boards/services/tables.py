@@ -1,6 +1,7 @@
 from django.db import IntegrityError, transaction
 
-from ..models import EventSession, Game, GameTable, next_table_number
+from ..models import EventSession, Game, GameTable, Player, next_table_number
+from .reservations import lock_session
 
 TABLE_NUMBER_RETRIES = 3
 
@@ -27,7 +28,7 @@ def _create_table(session, host_name):
     raise TableCreationFailed
 
 
-def create_table_with_game(session: EventSession, data: dict) -> EventSession:
+def create_table_with_game(session: EventSession, data: dict) -> tuple[GameTable, Player | None]:
     """Utwórz stół z grą i opcjonalnie zapisz gospodarza jako gracza.
 
     Sesja jest blokowana na czas operacji, a zamknięta sesja kończy się
@@ -64,6 +65,16 @@ def create_table_with_game(session: EventSession, data: dict) -> EventSession:
             comment=data['comment'],
             link=link or '',
         )
+        host_player = None
         if data.get('auto_join'):
-            game.add_player(data['host_name'])
-        return locked_session
+            host_player = game.add_player(data['host_name'])
+        return table, host_player
+
+
+def delete_table(table):
+    """Usuń stolik (z grami i zapisami); sesja zamknięta -> SessionClosed."""
+    with transaction.atomic():
+        session = lock_session(table.session_id)
+        if session is None or session.is_closed:
+            raise SessionClosed
+        GameTable.objects.filter(pk=table.pk, is_spontaneous=False).delete()

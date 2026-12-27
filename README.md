@@ -12,7 +12,13 @@
  - stoły do gier spontanicznych, bez zapisów,
  - import danych i okładek gier z [BoardGameGeek](https://boardgamegeek.com),
  - panel organizatora (Django Admin).
- 
+
+## Stoliki i zapisy
+
+- **Limit stolików fizycznych** wydarzenia jest opcjonalny; liczy się w każdej chwili trwania gier i wlicza 2 stoliki spontaniczne na sesję. Gdy miejsc brakuje, pierwszeństwo ma stolik, który wcześniej osiągnął próg rezerwacji; obniżenia limitu poniżej liczby zajętych stolików nie da się zapisać w panelu.
+- **Konflikt imienia**: jedna osoba (to samo imię bez względu na wielkość liter) nie może być zapisana w dwóch nakładających się zarezerwowanych stolikach.
+- **Usuwanie stolika**: autor może usunąć własny stolik z tej samej przeglądarki do końca sesji; po zamknięciu sesji stolik może usunąć tylko organizator w panelu.
+
  ## Technologie
  
  Python, Django 5, SQLite, Tailwind CSS 4, daisyUI.

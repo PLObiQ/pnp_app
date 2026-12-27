@@ -14,10 +14,11 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from .forms import JOIN_NAME_MAX_LENGTH, CreateTableForm, JoinForm
-from .models import Event, EventSession, Game, GameTable, Player
+from .models import SPONTANEOUS_TABLE_COUNT, Event, EventSession, Game, GameTable, Player
 from .services.bgg import BggError, fetch_game, get_cached_game, parse_bgg_id
 from .services.rate_limit import rate_limit_exceeded
 from .services.tables import SessionClosed, TableCreationFailed, create_table_with_game
+from .services.tables import delete_table as delete_table_service
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +50,13 @@ def _session_closed_redirect(request, is_closed, next_url):
     logger.info('write_attempt_closed_session path=%s', request.path)
     messages.error(request, SESSION_CLOSED_MESSAGE)
     return redirect(next_url)
+
+
+def _remember(request, key, pk):
+    ids = request.session.get(key, [])
+    if pk not in ids:
+        ids.append(pk)
+    request.session[key] = ids
 
 
 def _safe_next(request, fallback):
@@ -138,6 +146,8 @@ def board(request, event_id):
             'session_blocks': session_blocks,
             'join_name_max_length': JOIN_NAME_MAX_LENGTH,
             'my_player_ids': set(request.session.get('player_ids', [])),
+            'my_table_ids': set(request.session.get('table_ids', [])),
+            'spontaneous_table_count': SPONTANEOUS_TABLE_COUNT,
         },
     )
 
@@ -169,7 +179,7 @@ def create_table(request, event_id, session_id):
         if form.is_valid():
             data = form.cleaned_data
             try:
-                selected_session = create_table_with_game(data['session'], data)
+                table, host_player = create_table_with_game(data['session'], data)
             except SessionClosed:
                 return _session_closed_redirect(
                     request,
@@ -182,9 +192,12 @@ def create_table(request, event_id, session_id):
                     'Nie udało się utworzyć stolika. Spróbuj ponownie.',
                 )
                 return redirect(event.get_absolute_url())
+            _remember(request, 'table_ids', table.pk)
+            if host_player:
+                _remember(request, 'player_ids', host_player.pk)
             messages.success(request, f'Stolik „{data["name"]}” został utworzony.')
             board_url = reverse('boards:board', args=[event.pk])
-            return redirect(f'{board_url}#session-{selected_session.pk}')
+            return redirect(f'{board_url}#session-{table.session_id}')
     else:
         initial_start = timezone.localtime(session.start_datetime).strftime('%Y-%m-%dT%H:%M')
         form = CreateTableForm(
@@ -233,6 +246,7 @@ def game_detail(request, game_id):
             'session': game.table.session,
             'join_name_max_length': JOIN_NAME_MAX_LENGTH,
             'my_player_ids': set(request.session.get('player_ids', [])),
+            'my_table_ids': set(request.session.get('table_ids', [])),
         },
     )
 
@@ -271,16 +285,39 @@ def join(request, game_id):
         except IntegrityError:
             messages.error(request, 'Osoba o tym imieniu jest już zapisana na tę grę.')
             return redirect(next_url)
-        player_ids = request.session.get('player_ids', [])
-        if player.pk not in player_ids:
-            player_ids.append(player.pk)
-        request.session['player_ids'] = player_ids
+        _remember(request, 'player_ids', player.pk)
         if player.is_reserve:
             messages.info(request, f'{player.name} trafia na listę rezerwową gry {game.name}.')
         else:
             messages.success(request, f'{player.name} zapisany na grę {game.name}.')
+        if game.reservation_block:
+            messages.info(request, game.reservation_hint)
     else:
         messages.error(request, next(iter(form.errors.values()))[0])
+    return redirect(next_url)
+
+
+@require_POST
+def delete_table(request, table_id):
+    """Usuń własny stolik; autor rozpoznawany po sesji przeglądarki."""
+    table = get_object_or_404(
+        GameTable.objects.select_related('session__event'),
+        pk=table_id,
+        is_spontaneous=False,
+    )
+    next_url = _safe_next(request, table.session.event.get_absolute_url())
+    table_ids = request.session.get('table_ids', [])
+    if table.pk not in table_ids:
+        messages.error(request, 'Możesz usunąć tylko stolik, który sam założyłeś.')
+        return redirect(next_url)
+    names = ', '.join(game.name for game in table.games.all()) or table.label
+    try:
+        delete_table_service(table)
+    except SessionClosed:
+        return _session_closed_redirect(request, True, next_url)
+    table_ids.remove(table.pk)
+    request.session['table_ids'] = table_ids
+    messages.success(request, f'Stolik „{names}” został usunięty.')
     return redirect(next_url)
 
 

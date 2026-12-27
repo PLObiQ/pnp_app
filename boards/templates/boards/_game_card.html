@@ -47,14 +47,13 @@
         Stół na granie spontaniczne. Przyjdź i zagraj — bez wcześniejszych zapisów.
       </div>
     {% else %}
-      {% if game.reservation_threshold %}
+      {% if game.reservation_threshold or game.reservation_hint %}
         <div class="rounded-box bg-base-200/60 p-2 text-sm">
           {% if game.is_reserved %}
             <span class="font-semibold">Próg rezerwacji stolika {{ game.reservation_threshold }} os. osiągnięty</span>
             <span class="text-base-content/70">({{ game.active_count }}/{{ game.reservation_threshold }})</span>
           {% else %}
-            <span class="font-semibold">Próg rezerwacji stolika: {{ game.reservation_threshold }} os. ({{ game.active_count }}/{{ game.reservation_threshold }})</span>
-            <span class="text-base-content/70">— brakuje {{ game.players_to_reservation }} os.</span>
+            <span class="{% if game.reservation_block %}text-warning{% else %}text-base-content/70{% endif %}">{{ game.reservation_hint }}</span>
           {% endif %}
         </div>
       {% endif %}
@@ -111,6 +110,9 @@
             {% include 'boards/_join_form.html' with variant='card' next=next %}
           </div>
         </details>
+        {% if game.table_id in my_table_ids and not game.is_spontaneous and not game.is_closed %}
+          {% include 'boards/_delete_table_dialog.html' %}
+        {% endif %}
       </div>
       {% endif %}
     {% endif %}

@@ -1,0 +1,16 @@
+<button type="button" class="btn btn-outline btn-error btn-sm" data-dialog-open="delete-table-{{ game.table_id }}">Usuń stolik</button>
+<dialog id="delete-table-{{ game.table_id }}" class="modal" aria-labelledby="delete-table-title-{{ game.table_id }}">
+  <div class="modal-box">
+    <h3 id="delete-table-title-{{ game.table_id }}" class="font-display text-lg font-bold">Usunąć stolik?</h3>
+    <p class="py-3 text-sm">{{ game.table.label }} z grą „{{ game.name }}” zniknie razem ze wszystkimi zapisami. Tej operacji nie można cofnąć.</p>
+    <div class="modal-action">
+      <form method="dialog"><button class="btn">Anuluj, nie usuwaj</button></form>
+      <form method="post" action="{% url 'boards:delete_table' game.table_id %}">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ game.table.session.event.get_absolute_url }}">
+        <button type="submit" class="btn btn-error">Tak, usuń</button>
+      </form>
+    </div>
+  </div>
+  <form method="dialog" class="modal-backdrop"><button>Zamknij</button></form>
+</dialog>

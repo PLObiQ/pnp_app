@@ -15,7 +15,7 @@ class EventSessionInline(admin.TabularInline):
 
 @admin.register(Event)
 class EventAdmin(admin.ModelAdmin):
-    list_display = ('name', 'is_archived', 'created_at')
+    list_display = ('name', 'is_archived', 'created_at', 'physical_table_limit')
     list_filter = ('is_archived',)
     inlines = [EventSessionInline]
 

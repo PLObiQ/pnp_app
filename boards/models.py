@@ -5,7 +5,7 @@ from django.core.validators import MaxLengthValidator, MaxValueValidator, MinVal
 from django.db import models, transaction
 from django.db.models.functions import Length
 from django.db.models.lookups import LessThanOrEqual
-from django.db.models.signals import post_delete
+from django.db.models.signals import post_delete, post_save
 from django.dispatch import receiver
 from django.urls import reverse
 from django.utils import timezone
@@ -20,6 +20,33 @@ GAME_COMMENT_MAX_LENGTH = 2000
 SPONTANEOUS_TABLE_COUNT = 2
 SPONTANEOUS_TABLE_NAME = 'Gry spontaniczne'
 SPONTANEOUS_GAME_NAME = 'Gry spontaniczne'
+
+RESERVATION_BLOCK_LIMIT = 'limit'
+RESERVATION_BLOCK_NAME = 'name'
+RESERVATION_BLOCK_CHOICES = [
+    ('', 'brak'),
+    (RESERVATION_BLOCK_LIMIT, 'brak wolnego stolika fizycznego'),
+    (RESERVATION_BLOCK_NAME, 'konflikt imienia'),
+]
+RESERVATION_BLOCK_MESSAGES = {
+    RESERVATION_BLOCK_LIMIT: (
+        'Próg osiągnięty, ale w tym czasie wszystkie stoliki fizyczne są zajęte. '
+        'Stolik zostanie zarezerwowany, gdy zwolni się miejsce.'
+    ),
+    RESERVATION_BLOCK_NAME: (
+        'Próg osiągnięty, ale ktoś z zapisanych gra w tym czasie przy innym '
+        'zarezerwowanym stoliku. Stolik zostanie zarezerwowany, gdy to się zmieni.'
+    ),
+}
+NAME_CONFLICT_JOIN_MESSAGE = (
+    'Osoba o tym imieniu jest już zapisana w tym czasie przy innym zarezerwowanym stoliku.'
+)
+RESERVATION_FIELDS = (
+    'reserved',
+    'threshold_reached_at',
+    'reservation_block',
+    'reservation_block_detail',
+)
 
 
 def _local(value):
@@ -84,15 +111,74 @@ class Event(models.Model):
     name = models.CharField(max_length=200)
     is_archived = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
+    physical_table_limit = models.PositiveSmallIntegerField(
+        'liczba stolików fizycznych',
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(SPONTANEOUS_TABLE_COUNT)],
+        help_text=(
+            f'Puste = bez limitu. Wliczają się {SPONTANEOUS_TABLE_COUNT} stoliki '
+            'spontaniczne każdej sesji.'
+        ),
+    )
 
     class Meta:
         ordering = ['-created_at']
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(physical_table_limit__isnull=True)
+                    | models.Q(physical_table_limit__gte=SPONTANEOUS_TABLE_COUNT)
+                ),
+                name='event_physical_table_limit_min',
+            )
+        ]
 
     def __str__(self):
         return self.name
 
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        from .services.reservations import recompute_session_reservations  # noqa: PLC0415
+
+        for pk in self.sessions.values_list('pk', flat=True):
+            recompute_session_reservations(pk)
+
     def get_absolute_url(self):
         return reverse('boards:board', args=[self.pk])
+
+    def clean(self):
+        super().clean()
+        if not self.pk or self.physical_table_limit is None:
+            return
+        from .services.reservations import (  # noqa: PLC0415
+            game_interval,
+            peak_overlap,
+            table_capacity,
+        )
+
+        for session in self.sessions.all():
+            peak = peak_overlap(
+                [
+                    game_interval(game)
+                    for game in Game.objects.filter(
+                        table__session=session,
+                        table__is_spontaneous=False,
+                        reserved=True,
+                    )
+                ]
+            )
+            if peak > table_capacity(self):
+                raise ValidationError(
+                    {
+                        'physical_table_limit': (
+                            'Limit nie może być mniejszy niż liczba stolików zajętych '
+                            f'jednocześnie w sesji {session.label}: '
+                            f'{peak + SPONTANEOUS_TABLE_COUNT} '
+                            f'(w tym {SPONTANEOUS_TABLE_COUNT} spontaniczne).'
+                        )
+                    }
+                )
 
     @property
     def date_label(self):
@@ -275,6 +361,21 @@ class Game(models.Model):
     brings_name = models.CharField(max_length=120, blank=True)
     comment = models.TextField(blank=True, validators=[MaxLengthValidator(GAME_COMMENT_MAX_LENGTH)])
     created_at = models.DateTimeField(auto_now_add=True)
+    reserved = models.BooleanField(default=False, editable=False)
+    threshold_reached_at = models.DateTimeField(null=True, blank=True, editable=False)
+    reservation_block = models.CharField(
+        max_length=10,
+        blank=True,
+        default='',
+        choices=RESERVATION_BLOCK_CHOICES,
+        editable=False,
+    )
+    reservation_block_detail = models.CharField(
+        max_length=255,
+        blank=True,
+        default='',
+        editable=False,
+    )
 
     class Meta:
         ordering = ['start_datetime', 'created_at']
@@ -352,6 +453,13 @@ class Game(models.Model):
         """Save the game and promote waiting reserves into freed seats."""
         super().save(*args, **kwargs)
         self.promote_from_reserve()
+        from .services.reservations import (  # noqa: PLC0415
+            recompute_session_reservations,
+            session_id_for_game,
+        )
+
+        recompute_session_reservations(session_id_for_game(self.pk))
+        self.refresh_from_db(fields=RESERVATION_FIELDS)
 
     def get_absolute_url(self):
         return reverse('boards:game_detail', args=[self.pk])
@@ -423,9 +531,7 @@ class Game(models.Model):
     def is_reserved(self):
         if self.is_spontaneous:
             return True
-        if self.reservation_threshold is None:
-            return False
-        return self.active_count >= self.reservation_threshold
+        return self.reserved
 
     @property
     def is_virtual(self):
@@ -444,10 +550,36 @@ class Game(models.Model):
         return 'reserved' if self.is_reserved else 'virtual'
 
     @property
+    def reservation_hint(self):
+        """Wyjaśnij uczestnikom, czemu stolik jest jeszcze wirtualny."""
+        if self.is_spontaneous or self.is_reserved:
+            return ''
+        if self.reservation_threshold is None:
+            return 'Ten stolik nie ma progu rezerwacji, więc pozostaje wirtualny.'
+        if self.players_to_reservation:
+            return (
+                f'Do rezerwacji brakuje {self.players_to_reservation} os. '
+                f'(zapisanych {self.active_count}/{self.reservation_threshold}).'
+            )
+        if self.reservation_block == RESERVATION_BLOCK_NAME and self.reservation_block_detail:
+            return (
+                'Próg osiągnięty, ale w tym czasie przy innym zarezerwowanym stoliku '
+                f'grają już: {self.reservation_block_detail}. Stolik zostanie '
+                'zarezerwowany, gdy te osoby wypiszą się z jednego ze stolików.'
+            )
+        return RESERVATION_BLOCK_MESSAGES.get(self.reservation_block, '')
+
+    @property
     def status_label(self):
         if self.is_spontaneous:
             return 'Spontaniczny · bez zapisów'
-        return 'Zarezerwowany' if self.is_reserved else 'Wirtualny'
+        if self.is_reserved:
+            return 'Zarezerwowany'
+        if self.reservation_block == RESERVATION_BLOCK_LIMIT:
+            return 'Wirtualny · czeka na stolik'
+        if self.reservation_block == RESERVATION_BLOCK_NAME:
+            return 'Wirtualny · konflikt zapisów'
+        return 'Wirtualny'
 
     @property
     def status_badge_class(self):
@@ -497,26 +629,46 @@ class Game(models.Model):
         podnosi ValidationError, a wyścig w bazie łapie IntegrityError.
         """
         normalized_name = self.normalize_player_name(name)
+        from .services.reservations import (  # noqa: PLC0415
+            has_name_conflict,
+            lock_session,
+            session_id_for_game,
+        )
+
         with transaction.atomic():
+            session_id = session_id_for_game(self.pk)
+            lock_session(session_id)
             game = Game.objects.select_for_update().get(pk=self.pk)
             if game._player_name_exists(normalized_name):
                 raise ValidationError('Osoba o tym imieniu jest już zapisana na tę grę.')
+            if game.reserved and has_name_conflict(game, session_id, normalized_name):
+                raise ValidationError(NAME_CONFLICT_JOIN_MESSAGE)
             is_reserve = game.active_players.count() >= game.max_players
-            return Player.objects.create(
+            player = Player.objects.create(
                 game=game,
                 name=name,
                 email=email,
                 is_reserve=is_reserve,
             )
+        self.refresh_from_db(fields=RESERVATION_FIELDS)
+        return player
 
     def remove_player(self, player):
+        from .services.reservations import (  # noqa: PLC0415
+            lock_session,
+            session_id_for_game,
+        )
+
         with transaction.atomic():
+            session_id = session_id_for_game(self.pk)
+            lock_session(session_id)
             game = Game.objects.select_for_update().get(pk=self.pk)
             player = game.players.select_for_update().filter(pk=player.pk).first()
             if player is None:
                 return False
             player.delete()
-            return True
+        self.refresh_from_db(fields=RESERVATION_FIELDS)
+        return True
 
 
 class Player(models.Model):
@@ -616,17 +768,55 @@ def ensure_spontaneous_tables(session):
     return list(session.tables.filter(is_spontaneous=True).order_by('table_number'))
 
 
+@receiver(post_save, sender=Player)
+def recompute_after_player_save(sender, instance, **kwargs):
+    if kwargs.get('raw'):
+        return
+    from .services.reservations import (  # noqa: PLC0415
+        recompute_session_reservations,
+        session_id_for_game,
+    )
+
+    session_id = session_id_for_game(instance.game_id)
+    if session_id is not None:
+        recompute_session_reservations(session_id)
+
+
 @receiver(post_delete, sender=Player)
 def promote_reserve_after_player_delete(sender, instance, **kwargs):
-    """Awansuj rezerwę po usunięciu aktywnego gracza.
+    """Awansuj rezerwę po usunięciu aktywnego gracza i przelicz rezerwacje.
 
-    Sygnał ignoruje rezerwy i osierocone wpisy, żeby kasowanie stołu nie
-    próbowało promować graczy bez istniejącej gry.
+    Sygnał ignoruje osierocone wpisy, żeby kasowanie stołu nie próbowało
+    promować graczy bez istniejącej gry.
     """
-    if instance.is_reserve or not instance.game_id:
+    if not instance.game_id:
         return
-    try:
-        game = Game.objects.select_for_update().get(pk=instance.game_id)
-    except Game.DoesNotExist:
+    from .services.reservations import (  # noqa: PLC0415
+        lock_session,
+        recompute_session_reservations,
+        session_id_for_game,
+    )
+
+    session_id = session_id_for_game(instance.game_id)
+    if session_id is None:
         return
-    game.promote_from_reserve()
+    with transaction.atomic():
+        lock_session(session_id)
+        if not instance.is_reserve:
+            try:
+                game = Game.objects.select_for_update().get(pk=instance.game_id)
+            except Game.DoesNotExist:
+                return
+            game.promote_from_reserve()
+        recompute_session_reservations(session_id)
+
+
+@receiver(post_delete, sender=Game)
+def recompute_after_game_delete(sender, instance, **kwargs):
+    from .services.reservations import recompute_session_reservations  # noqa: PLC0415
+
+    session_id = (
+        GameTable.objects.filter(pk=instance.table_id).values_list('session_id', flat=True).first()
+    )
+    if session_id is not None:
+        recompute_session_reservations(session_id)

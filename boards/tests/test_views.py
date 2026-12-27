@@ -18,6 +18,7 @@ from boards.models import (
     GameTable,
     Player,
 )
+from boards.services.tables import SessionClosed, delete_table
 
 from .helpers import DAY_ONE, DAY_TWO, StaticFilesStorageMixin, aware, local_input
 
@@ -181,6 +182,28 @@ class CreateTableTests(StaticFilesStorageMixin, TestCase):
         self.assertEqual(game.players.count(), 1)
         self.assertEqual(game.players.get().name, 'Marcin')
         self.assertFalse(game.players.get().is_reserve)
+
+    def test_created_table_and_host_are_remembered_for_session(self):
+        response = self.client.post(
+            reverse('boards:create_table', args=[self.event.pk, self.session.pk]),
+            self._payload(),
+        )
+        table = GameTable.objects.get(games__name='Nowa gra')
+        host = table.games.get().players.get()
+        self.assertIn(table.pk, self.client.session['table_ids'])
+        self.assertIn(host.pk, self.client.session['player_ids'])
+
+        response = self.client.post(
+            reverse('boards:leave', args=[host.pk]),
+            {'next': self.event.get_absolute_url()},
+        )
+
+        self.assertRedirects(
+            response,
+            self.event.get_absolute_url(),
+            fetch_redirect_response=False,
+        )
+        self.assertFalse(Player.objects.filter(pk=host.pk).exists())
 
     def test_auto_join_is_checked_by_default_on_get(self):
         response = self.client.get(
@@ -396,7 +419,7 @@ class BoardGroupingTests(StaticFilesStorageMixin, TestCase):
         self.assertLess(html.index('Zarezerwowane'), html.index('Wirtualne'))
         self.assertLess(html.index('Rezerwowana gra'), html.index('Wirtualna gra'))
         self.assertGreater(html.index('Spontaniczne'), html.index('Rezerwowana gra'))
-        self.assertIn('Próg rezerwacji stolika: 2 os. (1/2)', html)
+        self.assertIn('Do rezerwacji brakuje 1 os. (zapisanych 1/2).', html)
         self.assertIn('Próg rezerwacji stolika 1 os. osiągnięty', html)
 
     def test_board_query_count_is_constant(self):
@@ -589,6 +612,256 @@ class ClosedEventTests(StaticFilesStorageMixin, TestCase):
         self.assertNotContains(response, 'Załóż stolik')
         self.assertNotContains(response, 'Potwierdź zapis')
         self.assertContains(response, 'Zapisy na tę sesję są już zamknięte.')
+
+
+class DeleteTableTests(StaticFilesStorageMixin, TestCase):
+    def setUp(self):
+        cache.clear()
+        self.event = Event.objects.create(name='Usuwanie')
+        self.session = EventSession.objects.create(
+            event=self.event,
+            start_datetime=aware(DAY_ONE, 17),
+            end_datetime=aware(DAY_ONE, 23),
+        )
+        self.table = GameTable.objects.create(session=self.session, table_number=3)
+        self.game = Game.objects.create(
+            table=self.table,
+            name='Gra do usunięcia',
+            start_datetime=aware(DAY_ONE, 18),
+            length_minutes=60,
+            max_players=4,
+            reservation_threshold=1,
+        )
+        self.player = self.game.add_player('Ala')
+        session = self.client.session
+        session['table_ids'] = [self.table.pk]
+        session.save()
+
+    def _delete(self, table=None, **extra):
+        payload = {'next': self.event.get_absolute_url()}
+        payload.update(extra)
+        return self.client.post(
+            reverse('boards:delete_table', args=[(table or self.table).pk]),
+            payload,
+        )
+
+    def test_owner_deletes_table_with_games_and_players(self):
+        response = self._delete()
+
+        self.assertRedirects(
+            response,
+            self.event.get_absolute_url(),
+            fetch_redirect_response=False,
+        )
+        self.assertFalse(GameTable.objects.filter(pk=self.table.pk).exists())
+        self.assertFalse(Game.objects.filter(pk=self.game.pk).exists())
+        self.assertFalse(Player.objects.filter(pk=self.player.pk).exists())
+        self.assertNotIn(self.table.pk, self.client.session['table_ids'])
+        messages = [str(message) for message in get_messages(response.wsgi_request)]
+        self.assertIn('Stolik „Gra do usunięcia” został usunięty.', messages)
+
+    def test_foreign_table_is_not_deleted(self):
+        session = self.client.session
+        session['table_ids'] = []
+        session.save()
+
+        response = self._delete()
+
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(GameTable.objects.filter(pk=self.table.pk).exists())
+        messages = [str(message) for message in get_messages(response.wsgi_request)]
+        self.assertIn('Możesz usunąć tylko stolik, który sam założyłeś.', messages)
+
+    def test_spontaneous_table_returns_404(self):
+        spontaneous = GameTable.objects.filter(
+            session=self.session,
+            is_spontaneous=True,
+        ).first()
+
+        response = self.client.post(reverse('boards:delete_table', args=[spontaneous.pk]))
+
+        self.assertEqual(response.status_code, 404)
+        self.assertTrue(GameTable.objects.filter(pk=spontaneous.pk).exists())
+
+    def test_closed_session_keeps_table(self):
+        self.event.is_archived = True
+        self.event.save(update_fields=['is_archived'])
+
+        response = self._delete()
+
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(GameTable.objects.filter(pk=self.table.pk).exists())
+        messages = [str(message) for message in get_messages(response.wsgi_request)]
+        self.assertIn('Zapisy na tę sesję są już zamknięte.', messages)
+
+    def test_get_is_not_allowed(self):
+        response = self.client.get(reverse('boards:delete_table', args=[self.table.pk]))
+
+        self.assertEqual(response.status_code, 405)
+        self.assertTrue(GameTable.objects.filter(pk=self.table.pk).exists())
+
+    def test_next_outside_service_falls_back_to_board(self):
+        response = self._delete(next='https://evil.example/')
+
+        self.assertRedirects(
+            response,
+            self.event.get_absolute_url(),
+            fetch_redirect_response=False,
+        )
+
+    def test_deleting_reserved_table_promotes_waiting_game(self):
+        self.event.physical_table_limit = 3
+        self.event.save()
+        self.assertTrue(self.game.is_reserved)
+        waiting_table = GameTable.objects.create(session=self.session, table_number=4)
+        waiting = Game.objects.create(
+            table=waiting_table,
+            name='Czekająca gra',
+            start_datetime=aware(DAY_ONE, 18),
+            length_minutes=60,
+            max_players=4,
+            reservation_threshold=1,
+        )
+        waiting.add_player('Bob')
+        self.assertFalse(waiting.is_reserved)
+
+        self._delete()
+
+        waiting.refresh_from_db()
+        self.assertTrue(waiting.is_reserved)
+
+    def test_delete_service_handles_missing_session(self):
+        with self.assertRaises(SessionClosed):
+            delete_table(GameTable(pk=999999, session_id=999999))
+
+
+class BoardDialogAndHintTests(StaticFilesStorageMixin, TestCase):
+    def setUp(self):
+        cache.clear()
+        self.event = Event.objects.create(name='Podpowiedzi')
+        self.session = EventSession.objects.create(
+            event=self.event,
+            start_datetime=aware(DAY_ONE, 17),
+            end_datetime=aware(DAY_ONE, 23),
+        )
+        self.table_number = 3
+
+    def _make_game(self, name='Gra', threshold=2, players=(), start_hour=18, max_players=4):
+        table = GameTable.objects.create(
+            session=self.session,
+            table_number=self.table_number,
+        )
+        self.table_number += 1
+        game = Game.objects.create(
+            table=table,
+            name=name,
+            start_datetime=aware(DAY_ONE, start_hour),
+            length_minutes=120,
+            max_players=max_players,
+            reservation_threshold=threshold,
+        )
+        for player in players:
+            game.add_player(player)
+        return game
+
+    def _board(self):
+        return self.client.get(reverse('boards:board', args=[self.event.pk]))
+
+    def test_dialog_only_for_owner_in_open_session(self):
+        game = self._make_game(players=['Ala'])
+        session = self.client.session
+        session['table_ids'] = [game.table_id]
+        session.save()
+
+        board = self._board()
+        self.assertContains(board, f'data-dialog-open="delete-table-{game.table_id}"')
+        self.assertContains(board, f'<dialog id="delete-table-{game.table_id}"')
+        detail = self.client.get(reverse('boards:game_detail', args=[game.pk]))
+        self.assertContains(detail, f'<dialog id="delete-table-{game.table_id}"')
+
+        session = self.client.session
+        session['table_ids'] = []
+        session.save()
+        self.assertNotContains(self._board(), 'Usuń stolik')
+
+        session = self.client.session
+        session['table_ids'] = [game.table_id]
+        session.save()
+        self.event.is_archived = True
+        self.event.save(update_fields=['is_archived'])
+        self.assertNotContains(self._board(), 'Usuń stolik')
+
+    def test_spontaneous_game_has_no_delete_dialog(self):
+        spontaneous = Game.objects.filter(table__is_spontaneous=True).first()
+        session = self.client.session
+        session['table_ids'] = [spontaneous.table_id]
+        session.save()
+
+        self.assertNotContains(self._board(), 'Usuń stolik')
+        detail = self.client.get(reverse('boards:game_detail', args=[spontaneous.pk]))
+        self.assertNotContains(detail, 'Usuń stolik')
+
+    def test_board_and_detail_show_hints(self):
+        no_threshold = self._make_game(name='Bez progu', threshold=None, players=['Ala'])
+        missing = self._make_game(name='Brakuje', threshold=2, players=['Bob'])
+        self.assertIsNone(no_threshold.reservation_threshold)
+        self.assertFalse(missing.is_reserved)
+        board = self._board()
+        self.assertContains(
+            board,
+            'Ten stolik nie ma progu rezerwacji, więc pozostaje wirtualny.',
+        )
+        self.assertContains(board, 'Do rezerwacji brakuje 1 os. (zapisanych 1/2).')
+        detail = self.client.get(reverse('boards:game_detail', args=[no_threshold.pk]))
+        self.assertContains(
+            detail,
+            'Ten stolik nie ma progu rezerwacji, więc pozostaje wirtualny.',
+        )
+        detail = self.client.get(reverse('boards:game_detail', args=[missing.pk]))
+        self.assertContains(detail, 'Do rezerwacji brakuje 1 os. (zapisanych 1/2).')
+
+    def test_hints_for_limit_and_name_conflict(self):
+        self.event.physical_table_limit = 3
+        self.event.save()
+        first = self._make_game(name='Pierwsza', threshold=1, players=['Ania'])
+        blocked_limit = self._make_game(name='Druga', threshold=1, players=['Bob'])
+        board = self._board()
+        self.assertContains(board, blocked_limit.reservation_hint)
+        self.assertContains(board, 'text-warning')
+        detail = self.client.get(reverse('boards:game_detail', args=[blocked_limit.pk]))
+        self.assertContains(detail, blocked_limit.reservation_hint)
+
+        self.event.physical_table_limit = None
+        self.event.save()
+        blocked_limit.refresh_from_db()
+        self.assertTrue(blocked_limit.is_reserved)
+        first.refresh_from_db()
+        self.assertTrue(first.is_reserved)
+
+        self.event.refresh_from_db()
+        another = self._make_game(name='Konflikt', threshold=1, players=['Ania'])
+        board = self._board()
+        self.assertContains(board, another.reservation_hint)
+        self.assertEqual(another.reservation_block_detail, f'Ania ({first.table.label} · Pierwsza)')
+        detail = self.client.get(reverse('boards:game_detail', args=[another.pk]))
+        self.assertContains(detail, another.reservation_hint)
+
+    def test_reserved_and_spontaneous_have_no_hint_but_legend_is_present(self):
+        reserved = self._make_game(name='Zarezerwowana', threshold=1, players=['Ala'])
+        self.assertTrue(reserved.is_reserved)
+        board = self._board()
+        self.assertContains(board, 'Próg rezerwacji stolika 1 os. osiągnięty')
+        self.assertContains(board, 'Kiedy stolik staje się zarezerwowany?')
+        self.assertNotContains(board, 'W godzinach gry jest wolny stolik fizyczny')
+        self.assertNotContains(board, 'Stolików fizycznych:')
+
+        self.event.physical_table_limit = 5
+        self.event.save()
+        board = self._board()
+        self.assertContains(board, 'Stolików fizycznych: 5 (w tym 2 spontaniczne)')
+        self.assertContains(board, 'W godzinach gry jest wolny stolik fizyczny')
+        detail = self.client.get(reverse('boards:game_detail', args=[reserved.pk]))
+        self.assertContains(detail, 'Próg rezerwacji stolika: 1 zapisanych osób')
 
 
 class ViewQueryCountTests(StaticFilesStorageMixin, TestCase):
