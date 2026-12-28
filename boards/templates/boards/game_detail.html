@@ -53,7 +53,7 @@
           <p class="text-sm text-base-content/70">przynosi <span class="font-semibold text-base-content">{{ game.bringer_name|hide_name:names_hidden }}</span></p>
         {% endif %}
         {% if not game.is_spontaneous %}
-          {% if game.reservation_threshold or game.reservation_hint %}
+          {% if game.is_reserved or game.reservation_hint %}
             <div class="rounded-box space-y-1 border border-base-300 bg-base-200/60 p-4 text-sm">
               {% if game.is_reserved %}
                 <p class="font-semibold">Próg rezerwacji stolika: {{ game.reservation_threshold }} zapisanych osób</p>
@@ -74,10 +74,6 @@
             </a>
           </div>
         {% endif %}
-        {% if game.table_id in my_table_ids and not game.is_spontaneous and not game.is_closed %}
-          {% include 'boards/_delete_table_dialog.html' %}
-        {% endif %}
-
         <div class="divider my-0"></div>
 
         {% if game.is_spontaneous %}
@@ -126,13 +122,20 @@
             </section>
           {% endif %}
         {% endif %}
+        {% if game.table_id in my_table_ids and not game.is_spontaneous and not game.is_closed %}
+          <div class="divider my-0"></div>
+          <div class="flex flex-wrap items-center justify-between gap-3 rounded-box border border-error/30 p-4">
+            <p class="text-sm text-base-content/70">To Twój stolik. Możesz go usunąć razem ze wszystkimi zapisami.</p>
+            {% include 'boards/_delete_table_dialog.html' with variant='detail' %}
+          </div>
+        {% endif %}
       </div>
     </article>
 
     <aside class="card {% if game.is_spontaneous %}bg-accent text-accent-content{% else %}bg-secondary text-secondary-content{% endif %} shadow-xl lg:sticky lg:top-24">
       <div class="card-body gap-3">
         {% if game.is_closed %}
-          <h2 class="card-title font-display text-xl">Zapisy zakończone</h2>
+          <h2 class="card-title font-display text-xl">{% if game.table.session.is_finished or names_hidden %}Zapisy zakończone{% else %}Zapisy zamknięte{% endif %}</h2>
           <p class="text-sm opacity-80">Sesja już się rozpoczęła lub wydarzenie trafiło do archiwum. Zmiany w zapisach może wprowadzić tylko organizator.</p>
         {% elif game.is_spontaneous %}
           <h2 class="card-title font-display text-xl">Granie spontaniczne</h2>

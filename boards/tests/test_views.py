@@ -842,6 +842,53 @@ class BoardDialogAndHintTests(StaticFilesStorageMixin, TestCase):
         detail = self.client.get(reverse('boards:game_detail', args=[another.pk]))
         self.assertContains(detail, another.reservation_hint)
 
+    def test_spontaneous_table_labels_vary_by_count(self):
+        self.event.physical_table_limit = 10
+        for count, expected in (
+            (2, 'w tym 2 stoliki spontaniczne'),
+            (1, 'w tym 1 stolik spontaniczny'),
+            (5, 'w tym 5 stolików spontanicznych'),
+        ):
+            with self.subTest(count=count):
+                self.event.spontaneous_table_count = count
+                self.event.save()
+                board = self._board()
+                self.assertContains(board, expected)
+
+        self.event.spontaneous_table_count = 0
+        self.event.save()
+        board = self._board()
+        self.assertNotContains(board, '(w tym')
+        self.assertNotContains(board, ', w tym')
+
+    def test_delete_button_position_and_attributes_for_owner(self):
+        game = self._make_game(players=['Ala'])
+        session = self.client.session
+        session['table_ids'] = [game.table_id]
+        session.save()
+
+        board = self._board()
+        html = board.content.decode()
+        button_at = html.index(f'data-dialog-open="delete-table-{game.table_id}"')
+        signup_at = html.index('Zapisz się')
+        self.assertLess(button_at, signup_at)
+        self.assertContains(board, 'btn-ghost btn-xs text-error')
+        self.assertContains(
+            board,
+            f'data-dialog-open="delete-table-{game.table_id}" aria-haspopup="dialog"',
+        )
+
+        detail = self.client.get(reverse('boards:game_detail', args=[game.pk]))
+        html = detail.content.decode()
+        button_at = html.index(f'data-dialog-open="delete-table-{game.table_id}"')
+        players_at = html.index('Zapisani na grę')
+        self.assertGreater(button_at, players_at)
+        self.assertContains(detail, 'To Twój stolik.')
+        self.assertContains(
+            detail,
+            f'data-dialog-open="delete-table-{game.table_id}" aria-haspopup="dialog"',
+        )
+
     def test_reserved_and_spontaneous_have_no_hint_but_legend_is_present(self):
         reserved = self._make_game(name='Zarezerwowana', threshold=1, players=['Ala'])
         self.assertTrue(reserved.is_reserved)
@@ -854,7 +901,7 @@ class BoardDialogAndHintTests(StaticFilesStorageMixin, TestCase):
         self.event.physical_table_limit = 5
         self.event.save()
         board = self._board()
-        self.assertContains(board, 'Stolików fizycznych: 5 (w tym 2 spontaniczne)')
+        self.assertContains(board, 'Stolików fizycznych: 5 (w tym 2 stoliki spontaniczne)')
         self.assertContains(board, 'W godzinach gry jest wolny stolik fizyczny')
         detail = self.client.get(reverse('boards:game_detail', args=[reserved.pk]))
         self.assertContains(detail, 'Próg rezerwacji stolika: 1 zapisanych osób')

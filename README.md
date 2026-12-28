@@ -9,13 +9,13 @@
  - zakładanie stolików przez graczy,
  - zapisy z listą rezerwową i automatycznym awansem po zwolnieniu miejsca,
  - próg rezerwacji: stolik „wirtualny" staje się „zarezerwowany" po zebraniu wymaganej liczby osób,
- - stoły do gier spontanicznych, bez zapisów,
+ - stoły do gier spontanicznych, bez zapisów (liczba ustawiana w wydarzeniu: domyślnie 2, zakres 0–20; zmiana obejmuje sesje trwające i przyszłe, zakończone zostają bez zmian),
  - import danych i okładek gier z [BoardGameGeek](https://boardgamegeek.com),
  - panel organizatora (Django Admin).
 
 ## Stoliki i zapisy
 
-- **Limit stolików fizycznych** wydarzenia jest opcjonalny; liczy się w każdej chwili trwania gier i wlicza 2 stoliki spontaniczne na sesję. Gdy miejsc brakuje, pierwszeństwo ma stolik, który wcześniej osiągnął próg rezerwacji; obniżenia limitu poniżej liczby zajętych stolików nie da się zapisać w panelu.
+- **Limit stolików fizycznych** wydarzenia jest opcjonalny; liczy się w każdej chwili trwania gier i wlicza stoliki spontaniczne każdej sesji. Gdy miejsc brakuje, pierwszeństwo ma stolik, który wcześniej osiągnął próg rezerwacji; panel nie zapisze zmiany limitu ani liczby stolików spontanicznych, która przekroczyłaby ten limit lub liczbę zajętych stolików.
 - **Konflikt imienia**: jedna osoba (to samo imię bez względu na wielkość liter) nie może być zapisana w dwóch nakładających się zarezerwowanych stolikach.
 - **Zapis, wypis i stoliki**: zmiany w zapisach oraz zakładanie i usuwanie stolików są możliwe tylko do startu danej sesji; po starcie może je zmienić tylko organizator w panelu.
 - **Automatyczne archiwum**: wydarzenie trafia do archiwum po końcu ostatniej sesji; ptaszek w panelu służy tylko do wcześniejszej archiwizacji.

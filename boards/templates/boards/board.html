@@ -51,7 +51,7 @@
         <div class="collapse-content text-sm text-base-content/80">
           <ul class="list-disc space-y-1 pl-5">
             <li>Zapisze się co najmniej tyle osób, ile wynosi próg rezerwacji stolika.</li>
-            {% if event.physical_table_limit %}<li>W godzinach gry jest wolny stolik fizyczny (na wydarzeniu jest ich {{ event.physical_table_limit }}, w tym {{ spontaneous_table_count }} spontaniczne w każdej sesji). Gdy brakuje miejsca, pierwszeństwo ma stolik, który wcześniej osiągnął próg.</li>{% endif %}
+            {% if event.physical_table_limit %}<li>W godzinach gry jest wolny stolik fizyczny (na wydarzeniu jest ich {{ event.physical_table_limit }}{% if event.spontaneous_tables_label %}, w tym {{ event.spontaneous_tables_label }} w każdej sesji{% endif %}). Gdy brakuje miejsca, pierwszeństwo ma stolik, który wcześniej osiągnął próg.</li>{% endif %}
             <li>Nikt z zapisanych nie gra w tym samym czasie przy innym zarezerwowanym stoliku.</li>
             <li>Zarezerwowany stolik traci rezerwację tylko wtedy, gdy liczba zapisanych spadnie poniżej progu.</li>
           </ul>
@@ -64,7 +64,7 @@
               <div>
                 <p class="text-xs font-bold uppercase tracking-[0.2em] text-primary">Sesja {{ forloop.counter }}</p>
                 <h2 class="font-display text-2xl font-bold leading-tight sm:text-3xl">{{ block.session.label }}</h2>
-                {% if event.physical_table_limit %}<p class="mt-1 text-sm text-base-content/70">Stolików fizycznych: {{ event.physical_table_limit }} (w tym {{ spontaneous_table_count }} spontaniczne)</p>{% endif %}
+                {% if event.physical_table_limit %}<p class="mt-1 text-sm text-base-content/70">Stolików fizycznych: {{ event.physical_table_limit }}{% if event.spontaneous_tables_label %} (w tym {{ event.spontaneous_tables_label }}){% endif %}</p>{% endif %}
               </div>
               <div class="flex items-center gap-3">
                 {% if block.session.is_closed %}

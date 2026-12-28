@@ -14,7 +14,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from .forms import JOIN_NAME_MAX_LENGTH, CreateTableForm, JoinForm
-from .models import SPONTANEOUS_TABLE_COUNT, Event, EventSession, Game, GameTable, Player
+from .models import Event, EventSession, Game, GameTable, Player
 from .services.bgg import BggError, fetch_game, get_cached_game, parse_bgg_id
 from .services.rate_limit import rate_limit_exceeded
 from .services.tables import SessionClosed, TableCreationFailed, create_table_with_game
@@ -156,7 +156,6 @@ def board(request, event_id):
             'join_name_max_length': JOIN_NAME_MAX_LENGTH,
             'my_player_ids': set(request.session.get('player_ids', [])),
             'my_table_ids': set(request.session.get('table_ids', [])),
-            'spontaneous_table_count': SPONTANEOUS_TABLE_COUNT,
             'names_hidden': event.in_archive,
         },
     )

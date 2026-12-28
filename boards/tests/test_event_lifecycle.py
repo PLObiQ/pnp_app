@@ -269,6 +269,74 @@ class EventLifecycleViewTests(StaticFilesStorageMixin, TestCase):
             'Sesja już się rozpoczęła lub wydarzenie trafiło do archiwum. '
             'Zmiany w zapisach może wprowadzić tylko organizator.',
         )
+        self.assertContains(response, 'Zapisy zamknięte')
+        self.assertNotContains(response, 'Zapisy zakończone')
+
+    def test_game_detail_shows_finished_heading_for_finished_session(self):
+        session = self._session(timedelta(hours=-2), timedelta(hours=-1))
+        _, game = self._game(session)
+
+        response = self.client.get(reverse('boards:game_detail', args=[game.pk]))
+
+        self.assertContains(response, 'Zapisy zakończone')
+        self.assertNotContains(response, 'Zapisy zamknięte')
+
+    def test_game_detail_shows_finished_heading_for_archived_event(self):
+        session = self._session(timedelta(hours=1), timedelta(hours=2))
+        _, game = self._game(session)
+        self.event.is_archived = True
+        self.event.save(update_fields=['is_archived'])
+
+        response = self.client.get(reverse('boards:game_detail', args=[game.pk]))
+
+        self.assertContains(response, 'Zapisy zakończone')
+        self.assertNotContains(response, 'Zapisy zamknięte')
+
+    def test_ongoing_session_hides_empty_threshold_frame(self):
+        session = self._session(timedelta(hours=-1), timedelta(hours=2))
+        table, virtual = self._game(session)
+        virtual.reservation_threshold = 2
+        virtual.save(update_fields=['reservation_threshold'])
+        virtual.add_player('Ania')
+        reserved_table = GameTable.objects.create(session=session, table_number=4)
+        reserved = Game.objects.create(
+            table=reserved_table,
+            name='Zarezerwowana',
+            start_datetime=session.start_datetime,
+            length_minutes=30,
+            max_players=4,
+            reservation_threshold=1,
+        )
+        reserved.add_player('Bartek')
+
+        board = self.client.get(reverse('boards:board', args=[self.event.pk]))
+        detail = self.client.get(reverse('boards:game_detail', args=[virtual.pk]))
+        for response in (board, detail):
+            self.assertNotContains(response, 'Do rezerwacji brakuje')
+            self.assertNotContains(response, '<span class="text-base-content/70"></span>')
+            self.assertNotContains(
+                response,
+                'rounded-box space-y-1 border border-base-300 bg-base-200/60',
+            )
+        self.assertContains(board, 'Próg rezerwacji stolika 1 os. osiągnięty')
+        reserved_detail = self.client.get(reverse('boards:game_detail', args=[reserved.pk]))
+        self.assertContains(
+            reserved_detail,
+            'Próg rezerwacji stolika: 1 zapisanych osób',
+        )
+
+    def test_future_session_still_shows_threshold_hint(self):
+        session = self._session(timedelta(hours=1), timedelta(hours=2))
+        _, game = self._game(session)
+        game.reservation_threshold = 2
+        game.save(update_fields=['reservation_threshold'])
+        game.add_player('Ania')
+
+        board = self.client.get(reverse('boards:board', args=[self.event.pk]))
+        detail = self.client.get(reverse('boards:game_detail', args=[game.pk]))
+
+        self.assertContains(board, 'Do rezerwacji brakuje 1 os. (zapisanych 1/2).')
+        self.assertContains(detail, 'Do rezerwacji brakuje 1 os. (zapisanych 1/2).')
 
     def test_board_shows_finished_badge_for_finished_session(self):
         session = self._session(timedelta(hours=-2), timedelta(hours=-1))

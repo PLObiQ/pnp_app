@@ -1,4 +1,4 @@
-<button type="button" class="btn btn-outline btn-error btn-sm" data-dialog-open="delete-table-{{ game.table_id }}">Usuń stolik</button>
+<button type="button" class="btn {% if variant == 'card' %}btn-ghost btn-xs text-error{% else %}btn-outline btn-error btn-sm{% endif %}" data-dialog-open="delete-table-{{ game.table_id }}" aria-haspopup="dialog">Usuń stolik</button>
 <dialog id="delete-table-{{ game.table_id }}" class="modal" aria-labelledby="delete-table-title-{{ game.table_id }}">
   <div class="modal-box">
     <h3 id="delete-table-title-{{ game.table_id }}" class="font-display text-lg font-bold">Usunąć stolik?</h3>

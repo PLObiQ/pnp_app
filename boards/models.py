@@ -17,7 +17,8 @@ GAME_MIN_PLAYERS = 1
 GAME_MAX_PLAYERS = 99
 GAME_COMMENT_MAX_LENGTH = 2000
 
-SPONTANEOUS_TABLE_COUNT = 2
+DEFAULT_SPONTANEOUS_TABLE_COUNT = 2
+MAX_SPONTANEOUS_TABLE_COUNT = 20
 SPONTANEOUS_TABLE_NAME = 'Gry spontaniczne'
 SPONTANEOUS_GAME_NAME = 'Gry spontaniczne'
 
@@ -113,6 +114,15 @@ def mask_name(name):
     return f'{name[0]}***' if name else ''
 
 
+def plural_pl(count, one, few, many):
+    """Polska odmiana: 1 stolik, 2–4 stoliki, 5+ (i 12–14) stolików."""
+    if count == 1:
+        return one
+    if 2 <= count % 10 <= 4 and not 12 <= count % 100 <= 14:  # noqa: PLR2004
+        return few
+    return many
+
+
 class Event(models.Model):
     name = models.CharField(max_length=200)
     is_archived = models.BooleanField(
@@ -128,11 +138,14 @@ class Event(models.Model):
         'liczba stolików fizycznych',
         null=True,
         blank=True,
-        validators=[MinValueValidator(SPONTANEOUS_TABLE_COUNT)],
-        help_text=(
-            f'Puste = bez limitu. Wliczają się {SPONTANEOUS_TABLE_COUNT} stoliki '
-            'spontaniczne każdej sesji.'
-        ),
+        validators=[MinValueValidator(1)],
+        help_text='Puste = bez limitu. Wliczają się stoliki spontaniczne każdej sesji.',
+    )
+    spontaneous_table_count = models.PositiveSmallIntegerField(
+        'liczba stolików spontanicznych',
+        default=DEFAULT_SPONTANEOUS_TABLE_COUNT,
+        validators=[MaxValueValidator(MAX_SPONTANEOUS_TABLE_COUNT)],
+        help_text='Na każdą sesję. Zmiana dotyczy sesji trwających i przyszłych.',
     )
 
     class Meta:
@@ -141,10 +154,14 @@ class Event(models.Model):
             models.CheckConstraint(
                 condition=(
                     models.Q(physical_table_limit__isnull=True)
-                    | models.Q(physical_table_limit__gte=SPONTANEOUS_TABLE_COUNT)
+                    | models.Q(physical_table_limit__gte=models.F('spontaneous_table_count'))
                 ),
-                name='event_physical_table_limit_min',
-            )
+                name='event_physical_table_limit_covers_spontaneous',
+            ),
+            models.CheckConstraint(
+                condition=models.Q(spontaneous_table_count__lte=MAX_SPONTANEOUS_TABLE_COUNT),
+                name='event_spontaneous_table_count_max',
+            ),
         ]
 
     def __str__(self):
@@ -154,23 +171,37 @@ class Event(models.Model):
         super().save(*args, **kwargs)
         from .services.reservations import recompute_session_reservations  # noqa: PLC0415
 
-        for pk in self.sessions.values_list('pk', flat=True):
-            recompute_session_reservations(pk)
+        for session in self.sessions.all():
+            if session.is_finished:
+                continue
+            ensure_spontaneous_tables(session)
+            recompute_session_reservations(session.pk)
 
     def get_absolute_url(self):
         return reverse('boards:board', args=[self.pk])
 
     def clean(self):
         super().clean()
-        if not self.pk or self.physical_table_limit is None:
+        limit = self.physical_table_limit
+        if limit is None:
             return
-        from .services.reservations import (  # noqa: PLC0415
-            game_interval,
-            peak_overlap,
-            table_capacity,
-        )
+        count = self.spontaneous_table_count
+        if limit < count:
+            raise ValidationError(
+                {
+                    'physical_table_limit': (
+                        'Limit stolików fizycznych nie może być mniejszy niż liczba '
+                        f'stolików spontanicznych ({count}).'
+                    )
+                }
+            )
+        if not self.pk:
+            return
+        from .services.reservations import game_interval, peak_overlap  # noqa: PLC0415
 
         for session in self.sessions.all():
+            if session.is_finished:
+                continue
             peak = peak_overlap(
                 [
                     game_interval(game)
@@ -181,16 +212,11 @@ class Event(models.Model):
                     )
                 ]
             )
-            if peak > table_capacity(self):
+            if peak + count > limit:
                 raise ValidationError(
-                    {
-                        'physical_table_limit': (
-                            'Limit nie może być mniejszy niż liczba stolików zajętych '
-                            f'jednocześnie w sesji {session.label}: '
-                            f'{peak + SPONTANEOUS_TABLE_COUNT} '
-                            f'(w tym {SPONTANEOUS_TABLE_COUNT} spontaniczne).'
-                        )
-                    }
+                    f'Sesja {session.label}: {peak} zarezerwowanych stolików naraz '
+                    f'i {count} spontanicznych to więcej niż limit {limit} stolików '
+                    'fizycznych. Zwiększ limit albo zmniejsz liczbę stolików spontanicznych.'
                 )
 
     @property
@@ -203,6 +229,20 @@ class Event(models.Model):
             ends = [session.end_datetime for session in self.sessions.all()]
             last_end = max(ends) if ends else None
         return last_end is not None and last_end <= timezone.now()
+
+    @property
+    def spontaneous_tables_label(self):
+        """Np. '2 stoliki spontaniczne'; pusty napis przy 0."""
+        count = self.spontaneous_table_count
+        if not count:
+            return ''
+        noun = plural_pl(
+            count,
+            'stolik spontaniczny',
+            'stoliki spontaniczne',
+            'stolików spontanicznych',
+        )
+        return f'{count} {noun}'
 
     @property
     def date_label(self):
@@ -330,14 +370,16 @@ class GameTable(models.Model):
         )
         if self.pk:
             other_spontaneous = other_spontaneous.exclude(pk=self.pk)
-        if other_spontaneous.count() >= SPONTANEOUS_TABLE_COUNT:
+        count = self.session.event.spontaneous_table_count
+        if other_spontaneous.count() >= count:
+            noun = plural_pl(
+                count,
+                'stolik spontaniczny',
+                'stoliki spontaniczne',
+                'stolików spontanicznych',
+            )
             raise ValidationError(
-                {
-                    'is_spontaneous': (
-                        'Na jedną sesję przypadają dokładnie '
-                        f'{SPONTANEOUS_TABLE_COUNT} stoły spontaniczne.'
-                    )
-                }
+                {'is_spontaneous': (f'Ta sesja ma {count} {noun} — tyle ustawiono w wydarzeniu.')}
             )
 
     @property
@@ -759,13 +801,16 @@ def next_table_number(session):
 
 
 def ensure_spontaneous_tables(session):
-    """Odtwórz brakujące stoły i gry spontaniczne sesji.
+    """Liczba stołów spontanicznych z wydarzenia; zakończonych sesji nie zmieniamy.
 
-    Niezmiennik: sesja ma stałą liczbę stołów spontanicznych, a każdy z nich
-    ma grę, więc późniejsze zapisy nie trafiają na puste stoły.
+    Niezmiennik: każdy stół spontaniczny ma grę, więc późniejsze zapisy nie
+    trafiają na puste stoły.
     """
     with transaction.atomic():
         session = EventSession.objects.select_for_update().get(pk=session.pk)
+        target = Event.objects.values_list('spontaneous_table_count', flat=True).get(
+            pk=session.event_id
+        )
         tables = list(
             session.tables.select_for_update().filter(is_spontaneous=True).order_by('table_number')
         )
@@ -780,7 +825,9 @@ def ensure_spontaneous_tables(session):
                     length_minutes=game_length,
                     max_players=8,
                 )
-        missing = SPONTANEOUS_TABLE_COUNT - len(tables)
+        if session.is_finished:
+            return list(session.tables.filter(is_spontaneous=True).order_by('table_number'))
+        missing = target - len(tables)
         for _ in range(max(missing, 0)):
             table = GameTable.objects.create(
                 session_id=session.pk,
@@ -795,6 +842,8 @@ def ensure_spontaneous_tables(session):
                 length_minutes=game_length,
                 max_players=8,
             )
+        if len(tables) > target:
+            GameTable.objects.filter(pk__in=[t.pk for t in tables[target:]]).delete()
     return list(session.tables.filter(is_spontaneous=True).order_by('table_number'))
 
 

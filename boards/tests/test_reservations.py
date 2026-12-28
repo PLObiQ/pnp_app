@@ -290,7 +290,11 @@ class ReservationEngineTests(ReservationTestMixin, StaticFilesStorageMixin, Test
 
     def test_event_limit_validation_and_advance_after_increase(self):
         self.event.physical_table_limit = 1
-        with self.assertRaises(ValidationError):
+        with self.assertRaisesMessage(
+            ValidationError,
+            'Limit stolików fizycznych nie może być mniejszy niż liczba '
+            'stolików spontanicznych (2).',
+        ):
             self.event.full_clean()
 
         self.event.physical_table_limit = None
@@ -306,7 +310,7 @@ class ReservationEngineTests(ReservationTestMixin, StaticFilesStorageMixin, Test
         self.event.physical_table_limit = 2
         with self.assertRaisesMessage(
             ValidationError,
-            'Limit nie może być mniejszy niż liczba stolików zajętych jednocześnie',
+            'zarezerwowanych stolików naraz i 2 spontanicznych to więcej niż limit 2',
         ):
             self.event.full_clean()
         with self.assertRaises(IntegrityError), transaction.atomic():

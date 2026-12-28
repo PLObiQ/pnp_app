@@ -12,10 +12,13 @@
           referrerpolicy="no-referrer"
         >
       {% endif %}
-      <div class="min-w-0 flex-1">
+      <div class="flex min-w-0 flex-1 items-start justify-between gap-2">
         <h3 class="card-title font-display text-lg leading-snug">
           <a class="link link-hover" href="{{ game.get_absolute_url }}">{{ game.name }}</a>
         </h3>
+        {% if game.table_id in my_table_ids and not game.is_spontaneous and not game.is_closed %}
+          <div class="shrink-0">{% include 'boards/_delete_table_dialog.html' with variant='card' %}</div>
+        {% endif %}
       </div>
     </div>
 
@@ -48,7 +51,7 @@
         Stół na granie spontaniczne. Przyjdź i zagraj — bez wcześniejszych zapisów.
       </div>
     {% else %}
-      {% if game.reservation_threshold or game.reservation_hint %}
+      {% if game.is_reserved or game.reservation_hint %}
         <div class="rounded-box bg-base-200/60 p-2 text-sm">
           {% if game.is_reserved %}
             <span class="font-semibold">Próg rezerwacji stolika {{ game.reservation_threshold }} os. osiągnięty</span>
@@ -111,9 +114,6 @@
             {% include 'boards/_join_form.html' with variant='card' next=next %}
           </div>
         </details>
-        {% if game.table_id in my_table_ids and not game.is_spontaneous and not game.is_closed %}
-          {% include 'boards/_delete_table_dialog.html' %}
-        {% endif %}
       </div>
       {% endif %}
     {% endif %}

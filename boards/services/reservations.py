@@ -15,9 +15,9 @@ from ..models import (
     RESERVATION_BLOCK_LIMIT,
     RESERVATION_BLOCK_NAME,
     RESERVATION_FIELDS,
-    SPONTANEOUS_TABLE_COUNT,
     EventSession,
     Game,
+    GameTable,
 )
 
 
@@ -39,11 +39,11 @@ def peak_overlap(intervals):
     return peak
 
 
-def table_capacity(event):
+def table_capacity(limit, spontaneous_count):
     """Ile niespontanicznych gier może naraz mieć stolik; None = bez limitu."""
-    if event.physical_table_limit is None:
+    if limit is None:
         return None
-    return event.physical_table_limit - SPONTANEOUS_TABLE_COUNT
+    return limit - spontaneous_count
 
 
 def lock_session(session_id):
@@ -90,7 +90,11 @@ def recompute_session_reservations(session_id):
             .prefetch_related('players')
         )
         now = timezone.now()
-        capacity = table_capacity(session.event)
+        spontaneous_count = GameTable.objects.filter(
+            session_id=session_id,
+            is_spontaneous=True,
+        ).count()
+        capacity = table_capacity(session.event.physical_table_limit, spontaneous_count)
         state = {}
         candidates = []
         for game in games:
