@@ -1,4 +1,4 @@
 Django==5.2.20
 python-dotenv==1.2.4
-django-axes==9.1.0
+django-axes==9.1.1
 whitenoise==6.12.0
